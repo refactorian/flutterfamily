@@ -1,5 +1,5 @@
 ---
-sidebar_position: 26
+sidebar_position: 25
 title: JSON & Serialization
 description: Parse and encode JSON in Dart using dart:convert, manual fromJson/toJson, json_serializable code generation, and immutable models with freezed.
 ---
@@ -102,6 +102,8 @@ String? parseJsonSafely(String raw) {
 The foundational pattern. Write it yourself — no packages needed:
 
 ```dart
+import 'dart:convert';
+
 class Address {
   final String city;
   final String country;
@@ -170,7 +172,7 @@ class User {
         'email':      email,
         'is_active':  isActive,
         'created_at': createdAt.toIso8601String(),
-        if (address != null) 'address': address!.toJson(),
+        'address':    ?address?.toJson(), // null-aware element (Dart 3.8+) — omitted if null
         'tags':       tags,
       };
 
@@ -264,6 +266,7 @@ enum UserRole { admin, editor, viewer, guest }
 
 // ── Option 1: by name (simplest)
 UserRole roleFromJson(String s) => UserRole.values.byName(s);
+UserRole? roleFromJsonOrNull(String s) => UserRole.values.asNameMap()[s];
 String   roleToJson(UserRole r) => r.name;
 // JSON: "admin" ↔ UserRole.admin
 
@@ -276,6 +279,7 @@ enum OrderStatus {
 
   final String apiValue;
   const OrderStatus(this.apiValue);
+  // Dart 3.13+: enum OrderStatus(final String apiValue) { ... }
 
   static OrderStatus fromJson(String value) => values.firstWhere(
         (s) => s.apiValue == value,
@@ -364,11 +368,11 @@ For large projects, writing `fromJson`/`toJson` by hand gets tedious. `json_seri
 ```yaml
 # pubspec.yaml
 dependencies:
-  json_annotation: ^4.9.0
+  json_annotation: ^4.12.0
 
 dev_dependencies:
-  build_runner: ^2.4.0
-  json_serializable: ^6.8.0
+  build_runner: ^2.17.1
+  json_serializable: ^6.15.2
 ```
 
 ### Annotate your class
@@ -450,8 +454,8 @@ dart run build_runner build
 # Watch for changes and regenerate automatically (during development)
 dart run build_runner watch
 
-# Flutter
-flutter pub run build_runner build --delete-conflicting-outputs
+# Clean rebuild (both pure Dart and Flutter)
+dart run build_runner build --delete-conflicting-outputs
 ```
 
 This creates `user.g.dart` containing `_$UserFromJson` and `_$UserToJson`. **Never edit `.g.dart` files** — they are always overwritten.
@@ -459,14 +463,14 @@ This creates `user.g.dart` containing `_$UserFromJson` and `_$UserToJson`. **Nev
 ### Common `@JsonKey` options
 
 ```dart
-@JsonKey(name: 'user_name')          // different JSON key
-@JsonKey(defaultValue: 0)            // fallback when field missing
-@JsonKey(required: true)             // throw if field missing
-@JsonKey(ignore: true)               // skip this field entirely
-@JsonKey(includeToJson: false)       // only read, never write
-@JsonKey(includeFromJson: false)     // only write, never read
-@JsonKey(fromJson: parseDate, toJson: formatDate) // custom converter
-@JsonKey(unknownEnumValue: Status.unknown) // safe enum fallback
+@JsonKey(name: 'user_name')                          // different JSON key
+@JsonKey(defaultValue: 0)                            // fallback when field missing
+@JsonKey(required: true)                             // throw if field missing
+@JsonKey(includeFromJson: false, includeToJson: false) // skip field completely (`ignore` was deprecated)
+@JsonKey(includeToJson: false)                       // only read, never write
+@JsonKey(includeFromJson: false)                     // only write, never read
+@JsonKey(fromJson: parseDate, toJson: formatDate)    // custom converter
+@JsonKey(unknownEnumValue: Status.unknown)           // safe enum fallback
 ```
 
 ---
@@ -479,13 +483,13 @@ This creates `user.g.dart` containing `_$UserFromJson` and `_$UserToJson`. **Nev
 
 ```yaml
 dependencies:
-  freezed_annotation: ^2.4.0
-  json_annotation:    ^4.9.0
+  freezed_annotation: ^3.1.0
+  json_annotation:    ^4.12.0
 
 dev_dependencies:
-  build_runner:     ^2.4.0
-  freezed:          ^2.5.0
-  json_serializable: ^6.8.0
+  build_runner:      ^2.17.1
+  freezed:           ^4.0.3
+  json_serializable: ^6.15.2
 ```
 
 ### Simple model
@@ -497,8 +501,9 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 part 'product.freezed.dart';
 part 'product.g.dart';
 
+// Freezed 3+/4+: classes with factory constructors must be `abstract` (or `sealed`)
 @freezed
-class Product with _$Product {
+abstract class Product with _$Product {
   const factory Product({
     required int    id,
     required String name,
@@ -511,6 +516,10 @@ class Product with _$Product {
   factory Product.fromJson(Map<String, dynamic> json) =>
       _$ProductFromJson(json);
 }
+
+// Freezed 4.0+ also supports Dart 3.13 primary constructors directly:
+// @freezed
+// class Point({required final int x, required final int y}) with _$Point;
 ```
 
 ```bash
@@ -752,7 +761,9 @@ class JsonFileCache<T> {
 // final prefs = await SharedPreferences.getInstance();
 // await prefs.setString('user', jsonEncode(user.toJson()));
 // final raw = prefs.getString('user');
-// if (raw != null) final user = User.fromJson(jsonDecode(raw));
+// if (raw != null) {
+//   final user = User.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+// }
 ```
 
 ---
@@ -807,9 +818,9 @@ class MyModel {
   Map<String, dynamic> toJson() => _$MyModelToJson(this);
 }
 
-// 9. freezed
+// 9. freezed (4.x)
 @freezed
-class MyModel with _$MyModel {
+abstract class MyModel with _$MyModel {
   const factory MyModel({required String name}) = _MyModel;
   factory MyModel.fromJson(Map<String, dynamic> j) => _$MyModelFromJson(j);
 }

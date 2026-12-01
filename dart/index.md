@@ -23,23 +23,26 @@ Welcome! This tutorial is organized into focused pages so you can jump to any to
 | [05 — Collections](./collections/index.md) | List, Set, Map, Queue, Iterable, spread, collection-if/for, and immutable collections |
 | [06 — Control Flow](./control-flow.md) | if/else, switch, loops, break/continue, assert |
 | [07 — Classes & OOP](./classes-and-oop.md) | Classes, objects, inheritance, interfaces, abstract |
-| [08 — Constructors](./constructors.md) | Default, named, factory, redirecting, const constructors |
+| [08 — Constructors](./constructors.md) | Default, named, factory, const, primary constructors (Dart 3.13) |
 | [09 — Getters & Setters](./getters-and-setters.md) | Properties, computed fields, validation |
 | [10 — Static Members](./static-members.md) | Static fields, methods, singletons |
-| [11 — Enums](./enums.md) | Basic enums, enhanced enums (Dart 2.17+) |
+| [11 — Enums](./enums.md) | Basic and enhanced enums, dot shorthands (Dart 3.10) |
 | [12 — Records](./records.md) | Records (Dart 3), destructuring, use cases |
 | [13 — Pattern Matching](./pattern-matching.md) | Patterns, switch expressions, guards (Dart 3) |
 | [14 — Null Safety](./null-safety.md) | Nullable types, ?, !, late, null-aware operators |
 | [15 — Async & Futures](./futures-and-async.md) | Future, async/await, Stream, Completer |
 | [16 — Exception Handling](./exception-handling.md) | try/catch/finally, custom exceptions, on clause |
 | [17 — Generics](./generics.md) | Type parameters, bounded generics, generic methods |
-| [18 — Extensions](./extensions.md) | Extension methods, extension types (Dart 3) |
+| [18 — Extensions](./extensions.md) | Extension methods, extension types (Dart 3.3+) |
 | [19 — Mixins](./mixins.md) | Mixin declaration, on clause, mixin class |
 | [20 — Libraries & Packages](./libraries-and-packages.md) | import, export, pub.dev, pubspec.yaml |
 | [21 — Advanced Features](./advanced-features.md) | Isolates, typedefs, callable classes, metadata |
 | [22 — Best Practices](./best-practices.md) | Style guide, linting, common pitfalls |
 | [23 — Flutter-Specific Tips](./flutter-tips.md) | Widget trees, setState, BuildContext, const widgets |
-| [24 — Cheat Sheet](./cheat-sheet.md) | Quick-reference for everything |
+| [24 — Testing](./testing.md) | package:test, mocks, async tests, test organization |
+| [25 — JSON & Serialization](./json-serialization.md) | dart:convert, fromJson/toJson, json_serializable, freezed |
+| [26 — CLI & Server-Side Dart](./cli-and-server.md) | dart:io, args, shelf, native compilation |
+| [27 — Cheat Sheet](./cheat-sheet.md) | Quick-reference for everything |
 
 ---
 
@@ -71,4 +74,4 @@ Choose the path that best matches your experience level to get the most out of t
 
 ---
 
-*Dart version covered: **Dart 3.x** (all Dart 3 features included)*
+*Dart version covered: **Dart 3.14** (December 2026). Features added after Dart 3.0 are marked with the version that introduced them, such as digit separators (3.6), wildcard variables (3.7), null-aware elements (3.8), dot shorthands (3.10), private named parameters (3.12), and primary constructors (3.13).*

@@ -1,7 +1,7 @@
 ---
 sidebar_position: 11
 title: Enums
-description: Basic enums, enhanced enums (Dart 2.17+), and using enums for state management in Dart.
+description: Basic enums, enhanced enums, dot shorthands (Dart 3.10), primary constructors (Dart 3.13), and using enums for state management in Dart.
 ---
 
 Enums define a **fixed set of named constants**. Dart's enums are among the most powerful in any language — they can carry data, implement interfaces, and define methods, making them a first-class tool for domain modelling.
@@ -24,20 +24,54 @@ print(dir.index);     // 0                (position in declaration)
 // All values as a list
 print(Direction.values);   // [Direction.north, Direction.south, ...]
 
-// Lookup by name (throws if not found)
+// Lookup by name (throws ArgumentError if not found)
 var east = Direction.values.byName('east');   // Direction.east
 
 // Safe lookup (returns null instead of throwing)
-Direction? maybe = Direction.values
-    .where((d) => d.name == 'up')
-    .firstOrNull;              // null — 'up' is not a Direction
+final byName = Direction.values.asNameMap();  // {'north': Direction.north, ...}
+Direction? maybe = byName['up'];              // null — 'up' is not a Direction
+
+// Sort enum values by declaration order
+final sorted = [Direction.west, Direction.north]..sort(Enum.compareByIndex);
 ```
+
+---
+
+## Dot Shorthands (Dart 3.10+)
+
+When the expected type is already known, you can write `.value` instead of `EnumName.value`. This works for assignments, arguments, return values, `==` comparisons, and switch cases:
+
+```dart
+enum Direction { north, south, east, west }
+
+void move(Direction d) => print('moving ${d.name}');
+
+Direction opposite(Direction d) => switch (d) {
+  .north => .south,          // case patterns AND results use the shorthand
+  .south => .north,
+  .east  => .west,
+  .west  => .east,
+};
+
+void main() {
+  Direction heading = .north;          // context type: Direction
+  move(.east);                         // parameter type provides the context
+  if (heading == .north) print('Going north');
+
+  // In Flutter this removes a lot of noise:
+  // Column(mainAxisAlignment: .center, crossAxisAlignment: .start, ...)
+}
+```
+
+:::note
+A dot shorthand needs a **context type**. `var d = .north;` doesn't compile, because nothing says which type `.north` belongs to. Dot shorthands also work for static members and constructors of any class. See [Static Members](./static-members.md#dot-shorthands-for-static-members-dart-310).
+:::
 
 ---
 
 ## Switch on Enums — Exhaustive
 
-Dart's switch is **exhaustive** on enums — the compiler warns if you miss a case:
+Dart's switch is **exhaustive** on enums — leaving out a case (with no `default` or `_`) is a compile error:
 
 ```dart
 // switch expression — returns a value, no default needed
@@ -51,7 +85,7 @@ String label(Direction d) => switch (d) {
 // switch statement — same exhaustiveness guarantee
 void handleStatus(Status s) {
   switch (s) {
-    case Status.pending:   schedulWork();
+    case Status.pending:   scheduleWork();
     case Status.active:    doWork();
     case Status.suspended: pauseWork();
     case Status.deleted:   cleanUp();
@@ -111,6 +145,16 @@ print(Currency.usd.format(1234.5));   // $1234.50
 print(Currency.jpy.format(1234.5));   // ¥1235
 print(Currency.btc.format(0.00042));  // ₿0.00042000
 
+// ── Same enum with a primary constructor (Dart 3.13+) ────────────────
+enum Currency2(final String symbol, final int decimalPlaces) {
+  usd('\$', 2),
+  eur('€', 2),
+  jpy('¥', 0);
+
+  String format(double amount) =>
+      '$symbol${amount.toStringAsFixed(decimalPlaces)}';
+}
+
 // ── Enum with complex logic ───────────────────────────────────────────
 enum Planet {
   mercury(3.303e+23, 2.4397e6),
@@ -138,7 +182,7 @@ enum Planet {
       index <= mars.index;  // mercury, venus, earth, mars
 }
 
-print(Planet.mars.weightOn(75.0).toStringAsFixed(1)); // 28.5
+print(Planet.mars.weightOn(75.0).toStringAsFixed(1)); // 28.4
 print(Planet.jupiter.surfaceGravity.toStringAsFixed(1)); // 24.8
 print(Planet.values.where((p) => p.isInnerPlanet).map((p) => p.name).toList());
 // [mercury, venus, earth, mars]
@@ -188,16 +232,16 @@ mixin Serializable on Enum {
   String toJson() => name;
 }
 
-enum Color with Serializable { red, green, blue }
+enum Size with Serializable {
+  small, medium, large;
 
-print(Color.red.toJson()); // red
-
-// Deserialization helper (typically static on the enum or in an extension)
-extension ColorSerialization on Color {
-  static Color fromJson(String name) => Color.values.byName(name);
+  // Deserialization lives naturally as a static method on the enum
+  static Size fromJson(String name) => values.byName(name);
 }
 
-var c = ColorSerialization.fromJson('green'); // Color.green
+print(Size.small.toJson());          // small
+var s = Size.fromJson('large');      // Size.large
+Size t = .fromJson('medium');        // Dart 3.10+ dot shorthand works for static methods too
 ```
 
 ---
@@ -268,7 +312,7 @@ extension PriorityNav on Priority {
       Priority.values[(index + 1) % Priority.values.length];
   Priority get prev =>
       Priority.values[(index - 1 + Priority.values.length) % Priority.values.length];
-  bool get isHigherThan => index > Priority.low.index;
+  bool isAbove(Priority other) => index > other.index;
 }
 
 print(Priority.high.next); // Priority.critical
@@ -333,10 +377,13 @@ conn.transition(ConnectionState.connected);   // Invalid: disconnected → conne
 |---------|--------|-------|
 | Declare | `enum Foo { a, b, c }` | Basic enum |
 | Enhanced | `enum Foo { a(x); final T x; const Foo(this.x); }` | Fields + methods |
+| Primary constructor | `enum Foo(final T x) { a(1), b(2) }` | Dart 3.13+ |
+| Dot shorthand | `Foo f = .a;` / `case .a:` | Dart 3.10+, needs a context type |
 | `.name` | `Foo.a.name` → `'a'` | String name of value |
 | `.index` | `Foo.a.index` → `0` | Position in declaration |
 | `.values` | `Foo.values` | All values as `List<Foo>` |
-| `.byName` | `Foo.values.byName('a')` | Parse from string |
+| `.byName` | `Foo.values.byName('a')` | Parse from string (throws if unknown) |
+| `.asNameMap()` | `Foo.values.asNameMap()['a']` | Null-safe lookup by name |
 | Implements | `enum Foo implements Bar` | Satisfy interface |
 | Mixin | `enum Foo with Bar` | Mix in behaviour |
 | Switch | Exhaustive — no `default` needed | Compiler-verified |

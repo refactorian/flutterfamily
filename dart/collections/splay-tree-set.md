@@ -15,9 +15,12 @@ description: Complete guide to Dart's SplayTreeSet<E> — a sorted set backed by
 ✅ Use `SplayTreeSet<E>` when you need:
 - Unique elements in **sorted order**
 - `first` / `last` to always be the min / max element
-- Range queries — efficiently find elements between two values
-- Nearest-element lookups (`firstAfter`, `lastBefore`)
+- `lookup()` to retrieve the canonical equal object stored in the set
 - A sorted data structure that automatically stays ordered
+
+:::note Need `firstAfter` / `lastBefore`?
+`SplayTreeSet` doesn't expose predecessor/successor methods. If you need `O(log n)` `firstKeyAfter` or `lastKeyBefore` lookups, use [`SplayTreeMap`](./splay-tree-map) (even `SplayTreeMap<E, Null>`).
+:::
 
 ❌ Don't use `SplayTreeSet<E>` when you need:
 - O(1) operations → use `HashSet` or `LinkedHashSet`
@@ -105,29 +108,21 @@ Like `.of()` but accepts `Iterable<dynamic>`.
 
 All [Set\<E\>](./set) methods apply: `add()`, `remove()`, `contains()`, `union()`, `intersection()`, `difference()`, `addAll()`, `removeAll()`, `retainAll()`, `removeWhere()`, `retainWhere()`, `clear()`, `toList()`, `toSet()`, `any()`, `every()`, etc.
 
-### SplayTreeSet-Specific Methods
+### `SplayTreeSet`-Specific Methods
 
-#### `firstAfter(E element)` → `E?`
+#### `lookup(Object? object)` → `E?`
 
-Returns the smallest element **strictly greater than** `element`.
+Returns the element in the set equal to `object`, or `null` if not found (`O(log n)` amortized). Useful when equality ignores some fields (for example, case-insensitive strings).
 
 ```dart
 import 'dart:collection';
 
-var s = SplayTreeSet.of([10, 20, 30, 40, 50]);
-print(s.firstAfter(25)); // 30
-print(s.firstAfter(50)); // null (nothing after max)
-print(s.firstAfter(10)); // 20
-```
+var names = SplayTreeSet<String>(
+  (a, b) => a.toLowerCase().compareTo(b.toLowerCase()),
+)..addAll(['Alice', 'Bob', 'Carol']);
 
-#### `lastBefore(E element)` → `E?`
-
-Returns the largest element **strictly less than** `element`.
-
-```dart
-print(s.lastBefore(25)); // 20
-print(s.lastBefore(10)); // null (nothing before min)
-print(s.lastBefore(50)); // 40
+print(names.lookup('alice')); // Alice (returns the stored instance)
+print(names.lookup('dave'));  // null
 ```
 
 ---
@@ -156,42 +151,28 @@ print(top3); // [95, 92, 88]
 
 ## Range Queries
 
-Efficiently retrieve elements within a range:
+Because `SplayTreeSet` iterates in sorted order, you can extract a `[lo, hi]` slice lazily with `skipWhile` and `takeWhile` (stopping as soon as elements exceed `hi`):
 
 ```dart
 import 'dart:collection';
 
-// Get all elements in [lo, hi] range
-Iterable<E> range<E>(SplayTreeSet<E> set, E lo, E hi) sync* {
-  var current = set.contains(lo) ? lo : set.firstAfter(lo);
-  // Adjust if lo itself exists (firstAfter strictly greater)
-  if (set.contains(lo)) {
-    yield lo;
-    current = set.firstAfter(lo);
-  }
-  while (current != null) {
-    final cmp = (set.toList()[0] as Comparable).compareTo; // workaround
-    // simpler approach using the built-in splay BST properties:
-    break; // placeholder — see full example below
-  }
-}
+// All elements in [lo, hi] (inclusive) from a naturally ordered SplayTreeSet
+Iterable<E> range<E extends Comparable<E>>(SplayTreeSet<E> set, E lo, E hi) =>
+    set.skipWhile((e) => e.compareTo(lo) < 0)
+       .takeWhile((e) => e.compareTo(hi) <= 0);
 
-// Practical range extraction
-List<int> rangeList(SplayTreeSet<int> set, int lo, int hi) {
-  final result = <int>[];
-  var cur = set.contains(lo) ? lo : set.firstAfter(lo - 1);
-  while (cur != null && cur <= hi) {
-    result.add(cur);
-    cur = set.firstAfter(cur);
-  }
-  return result;
-}
+// Note: `num` implements Comparable<num> (int/double don't implement Comparable<int>),
+// so for numbers type the parameter as `num` or use a concrete `int` helper:
+List<int> rangeInts(SplayTreeSet<int> set, int lo, int hi) =>
+    set.skipWhile((e) => e < lo).takeWhile((e) => e <= hi).toList();
 
 void main() {
   var s = SplayTreeSet.of([10, 20, 30, 40, 50, 60, 70, 80, 90]);
-  print(rangeList(s, 25, 65)); // [30, 40, 50, 60]
+  print(rangeInts(s, 25, 65)); // [30, 40, 50, 60]
 }
 ```
+
+> If your data set is huge and you need true `O(log n + k)` range seeks without scanning from the first element, store keys in a [`SplayTreeMap`](./splay-tree-map) and walk with `firstKeyAfter()`.
 
 ---
 
@@ -203,9 +184,7 @@ void main() {
 | `remove()` | O(log n) amortized | O(1) avg | O(1) avg |
 | `contains()` | O(log n) amortized | O(1) avg | O(1) avg |
 | `first` / `last` | O(log n) | O(n) to sort | O(n) to sort |
-| `firstAfter()` | O(log n) | N/A | N/A |
 | Sorted iteration | O(n) | O(n log n) | O(n log n) |
-| Range query | O(log n + k) | O(n) | O(n) |
 
 ---
 
@@ -254,32 +233,26 @@ void main() {
 import 'dart:collection';
 
 class EventSet {
-  // Events sorted by timestamp
-  final SplayTreeSet<DateTime> _times;
-  final Map<DateTime, String> _events = {};
-
-  EventSet() : _times = SplayTreeSet((a, b) => a.compareTo(b));
+  // Events sorted by timestamp (SplayTreeMap also gives O(log n) firstKeyAfter)
+  final SplayTreeMap<DateTime, String> _events = SplayTreeMap();
 
   void add(DateTime time, String description) {
-    _times.add(time);
     _events[time] = description;
   }
 
-  // Events between two times
+  // Events between two times (inclusive)
   List<String> between(DateTime from, DateTime to) {
     final result = <String>[];
-    var cur = _times.contains(from) ? from : _times.firstAfter(from);
-    if (_times.contains(from)) result.add(_events[from]!);
-    cur = _times.firstAfter(from);
-    while (cur != null && cur.isBefore(to) || (cur != null && cur == to)) {
+    var cur = _events.containsKey(from) ? from : _events.firstKeyAfter(from);
+    while (cur != null && !cur.isAfter(to)) {
       result.add(_events[cur]!);
-      cur = _times.firstAfter(cur);
+      cur = _events.firstKeyAfter(cur);
     }
     return result;
   }
 
   String? nextEvent(DateTime after) {
-    final key = _times.firstAfter(after);
+    final key = _events.firstKeyAfter(after);
     return key != null ? _events[key] : null;
   }
 }
@@ -299,29 +272,18 @@ class Dictionary {
 
   // All words starting with prefix (in alphabetical order)
   List<String> wordsWithPrefix(String prefix) {
-    final result = <String>[];
-    var cur = _words.firstAfter(prefix.isEmpty ? '' : prefix);
-
-    // Also check if prefix itself is a word
-    if (prefix.isNotEmpty && _words.contains(prefix)) result.add(prefix);
-
-    while (cur != null && cur.startsWith(prefix)) {
-      result.add(cur);
-      cur = _words.firstAfter(cur);
-    }
-    return result;
+    final lower = prefix.toLowerCase();
+    return _words
+        .skipWhile((w) => w.compareTo(lower) < 0)
+        .takeWhile((w) => w.startsWith(lower))
+        .toList();
   }
 
-  // Alphabetically between two words
-  List<String> between(String a, String b) {
-    final result = <String>[];
-    var cur = _words.firstAfter(a);
-    while (cur != null && cur.compareTo(b) <= 0) {
-      result.add(cur);
-      cur = _words.firstAfter(cur);
-    }
-    return result;
-  }
+  // Alphabetically between two words (inclusive)
+  List<String> between(String a, String b) => _words
+      .skipWhile((w) => w.compareTo(a) < 0)
+      .takeWhile((w) => w.compareTo(b) <= 0)
+      .toList();
 }
 
 void main() {
@@ -351,7 +313,7 @@ class PriorityTask implements Comparable<PriorityTask> {
   @override
   int compareTo(PriorityTask other) {
     final pCmp = other.priority.compareTo(priority); // high priority first
-    return pCmp != 0 ? pCmp : name.compareTo(other.name); // then by name
+    return pCmp != 0 ? pCmp : name.compareTo(other.name); // then alphabetically
   }
 
   @override
@@ -372,9 +334,9 @@ void main() {
   tasks.add(PriorityTask(5, 'Code review'));
   tasks.add(PriorityTask(10, 'Deploy hotfix'));
 
-  // Always sorted highest priority first
+  // Always sorted highest priority first (ties broken alphabetically)
   print(tasks.toList());
-  // [Fix critical bug(p10), Deploy hotfix(p10), Code review(p5), Write tests(p3)]
+  // [Deploy hotfix(p10), Fix critical bug(p10), Code review(p5), Write tests(p3)]
 }
 ```
 
@@ -385,11 +347,12 @@ void main() {
 ### ❌ Using with non-Comparable types and no comparator
 
 ```dart
+import 'dart:collection';
+
 class Point { int x, y; Point(this.x, this.y); }
 
 // ❌ Runtime error — Point doesn't implement Comparable
-var s = SplayTreeSet<Point>();
-s.add(Point(1, 2)); // throws
+// var bad = SplayTreeSet<Point>()..add(Point(1, 2)); // throws
 
 // ✅ Provide comparator
 var s = SplayTreeSet<Point>((a, b) {
@@ -416,8 +379,8 @@ var s = SplayTreeSet<int>((a, b) => 0); // treats all equal → broken!
 
 ## Best Practices
 
-- **Use `SplayTreeSet` when sorted order matters** — e.g., leaderboards, autocomplete, schedulers.
+- **Use `SplayTreeSet` when sorted order matters** — e.g., leaderboards, sorted tags, priority queues.
 - **Provide explicit comparators** for non-`Comparable` types or custom ordering.
 - **Ensure your comparator is a total order** (antisymmetric, transitive, and total).
-- **Pair `firstAfter` / `lastBefore` with iteration** for efficient range queries.
+- **Use `SplayTreeMap` if you need `firstKeyAfter` / `lastKeyBefore`** for `O(log n)` predecessor/successor seeks.
 - **Use `first` / `last`** as O(log n) min/max — much faster than sorting a list.

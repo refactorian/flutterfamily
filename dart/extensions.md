@@ -1,7 +1,7 @@
 ---
 sidebar_position: 18
 title: Extensions
-description: Extension methods, extension types, and custom type-safe wrappers in Dart.
+description: Extension methods, extension types (Dart 3.3+), and custom type-safe wrappers in Dart.
 ---
 
 Extensions let you add new methods, getters, setters, and operators to **any existing type** — including types from the SDK and third-party packages — without modifying the original class or using inheritance.
@@ -49,8 +49,8 @@ extension StringExtensions on String {
 
   String? get nullIfBlank => isBlank ? null : this;
 
-  List<String> get words => trim().split(RegExp(r'\s+'));
-  int get wordCount => isBlank ? 0 : words.length;
+  List<String> get words => isBlank ? [] : trim().split(RegExp(r'\s+'));
+  int get wordCount => words.length;
 
   // Parse wrappers that return null instead of throwing
   int?    get tryParseInt    => int.tryParse(this);
@@ -118,18 +118,22 @@ extension IntExtensions on int {
 }
 
 // Usage
-await Future.delayed(3.seconds);
-print(17.isPrime);         // true
-print(6.isPerfect);        // true
-print(5.range);            // [0, 1, 2, 3, 4]
-print(3.to(7));            // [3, 4, 5, 6, 7]
-print(7.padded(3));        // 007
-print(255.hex);            // 0xFF
+Future<void> demo() async {
+  await Future.delayed(3.seconds);
+  print(17.isPrime);         // true
+  print(6.isPerfect);        // true
+  print(5.range);            // [0, 1, 2, 3, 4]
+  print(3.to(7));            // [3, 4, 5, 6, 7]
+  print(7.padded(3));        // 007
+  print(255.hex);            // 0xFF
+}
 ```
 
 ### double
 
 ```dart
+import 'dart:math' as math;
+
 extension DoubleExtensions on double {
   double get rounded2  => double.parse(toStringAsFixed(2));
   double clampTo(double min, double max) => clamp(min, max).toDouble();
@@ -137,12 +141,12 @@ extension DoubleExtensions on double {
       (this - other).abs() < epsilon;
 
   // Angle conversions
-  double get toRadians => this * 3.14159265358979 / 180;
-  double get toDegrees => this * 180 / 3.14159265358979;
+  double get toRadians => this * math.pi / 180;
+  double get toDegrees => this * 180 / math.pi;
 }
 
-print(3.14159.rounded2);              // 3.14
-print(180.0.toRadians.approxEqual(3.14159)); // true
+print(3.14159.rounded2);                  // 3.14
+print(180.0.toRadians.approxEqual(math.pi)); // true
 ```
 
 ### DateTime
@@ -187,13 +191,14 @@ extension DateTimeExtensions on DateTime {
 ### List
 
 ```dart
+import 'dart:collection';
+
 extension ListExtensions<T> on List<T> {
-  T? get firstOrNull => isEmpty ? null : first;
-  T? get lastOrNull  => isEmpty ? null : last;
-  T  get random      => this[DateTime.now().millisecondsSinceEpoch % length];
+  // Note: Iterable in dart:core already includes firstOrNull and lastOrNull (Dart 3+)
+  T get random => this[DateTime.now().millisecondsSinceEpoch % length];
 
   List<T> get shuffled => [...this]..shuffle();
-  List<T> get reversed_ => reversed.toList(); // avoid conflict with .reversed
+  List<T> get reversedList => reversed.toList();
 
   // Chunking
   List<List<T>> chunks(int size) => [
@@ -215,7 +220,7 @@ extension ListExtensions<T> on List<T> {
     return where((item) => seen.add(keyOf(item))).toList();
   }
 
-  // Flattening (when T is a List)
+  // Insert separator between adjacent elements
   List<T> intersperse(T separator) => isEmpty
       ? this
       : [for (var i = 0; i < length; i++) ...[this[i], if (i < length - 1) separator]];
@@ -285,8 +290,8 @@ print(name.isNullOrBlank);     // true (no ?. needed!)
 print(name.orEmpty);           // ''
 print(name.orDefault('Guest')); // Guest
 
-// Extend T? for any type
-extension NullableExt<T> on T? {
+// Extend T? for any non-null base type T
+extension NullableExt<T extends Object> on T? {
   T orElse(T fallback) => this ?? fallback;
   R? let<R>(R Function(T) transform) => this != null ? transform(this as T) : null;
   void ifNotNull(void Function(T) action) { if (this != null) action(this as T); }
@@ -302,6 +307,8 @@ var length = value.let((s) => s.length);         // 5
 ## Extensions on Generic Types
 
 ```dart
+import 'dart:async';
+
 // Extension on Future
 extension FutureExtensions<T> on Future<T> {
   // Catch a specific error type, return fallback
@@ -309,7 +316,7 @@ extension FutureExtensions<T> on Future<T> {
       this.catchError((e) => onError(e as E), test: (e) => e is E);
 
   // Add a timeout with a default value
-  Future<T> withTimeout(Duration d, {required T onTimeout()}) =>
+  Future<T> withTimeout(Duration d, {required T Function() onTimeout}) =>
       timeout(d, onTimeout: onTimeout);
 
   // Map the result
@@ -322,11 +329,27 @@ extension StreamExtensions<T> on Stream<T> {
   // Debounce — wait for a pause in events
   Stream<T> debounce(Duration d) {
     Timer? timer;
-    late final controller = StreamController<T>.broadcast();
-    listen((event) {
-      timer?.cancel();
-      timer = Timer(d, () => controller.add(event));
-    }, onDone: controller.close);
+    StreamSubscription<T>? sub;
+    late final StreamController<T> controller;
+    controller = StreamController<T>.broadcast(
+      onListen: () {
+        sub = listen(
+          (event) {
+            timer?.cancel();
+            timer = Timer(d, () => controller.add(event));
+          },
+          onError: controller.addError,
+          onDone: () {
+            timer?.cancel();
+            controller.close();
+          },
+        );
+      },
+      onCancel: () {
+        timer?.cancel();
+        sub?.cancel();
+      },
+    );
     return controller.stream;
   }
 }
@@ -339,6 +362,8 @@ extension StreamExtensions<T> on Stream<T> {
 You can add operators to types that don't have them:
 
 ```dart
+import 'dart:math';
+
 extension VectorOps on List<double> {
   List<double> operator +(List<double> other) =>
       [for (var i = 0; i < length; i++) this[i] + other[i]];
@@ -353,7 +378,7 @@ extension VectorOps on List<double> {
 var v1 = [3.0, 4.0];
 var v2 = [1.0, 2.0];
 print(v1 + v2);         // [4.0, 6.0]
-print(v1 * 2);          // [6.0, 8.0]
+print(v1 * 2.0);        // [6.0, 8.0]
 print(v1.magnitude);    // 5.0
 ```
 
@@ -367,7 +392,7 @@ import 'string_ext.dart' show StringExtensions;
 import 'string_ext.dart' hide StringExtensions;
 
 // Anonymous extensions — always in scope, cannot be hidden
-extension on int { bool get isNice => this == 69; }
+extension on int { bool get isZeroOrEven => this == 0 || isEven; }
 
 // Conflict resolution — two extensions define the same member
 extension ExtA on String { String get shout => toUpperCase(); }
@@ -378,16 +403,16 @@ extension ExtB on String { String get shout => '$this!!!'; }
 print(ExtA('hello').shout);   // HELLO
 print(ExtB('hello').shout);   // hello!!!
 
-// Or import one of them with hide
-import 'ext_b.dart' hide ExtB;
-'hello'.shout;   // uses ExtA now — no conflict
+// Or hide one at the import site (at the top of the file):
+// import 'ext_b.dart' hide ExtB;
+// 'hello'.shout;   // uses ExtA now — no conflict
 ```
 
 ---
 
-## Extension Types (Dart 3) — Zero-Cost Wrappers
+## Extension Types (Dart 3.3+) — Zero-Cost Wrappers
 
-Unlike regular extensions (which add methods), extension *types* create a **new type** backed by an existing one, with zero runtime overhead:
+Unlike regular extensions (which add methods), extension *types* create a **new static type** backed by an existing one, with zero runtime overhead (no wrapper object is allocated):
 
 ```dart
 // Without: confusing, stringly-typed
@@ -395,8 +420,8 @@ void createOrder(String userId, String productId, int quantity) { }
 createOrder('usr_42', 'prd_99', 5);  // are those in the right order?
 
 // With extension types: type-safe, self-documenting
-extension type UserId(String id)    { bool get isValid => id.startsWith('usr_'); }
-extension type ProductId(String id) { bool get isValid => id.startsWith('prd_'); }
+extension type const UserId(String id)    { bool get isValid => id.startsWith('usr_'); }
+extension type const ProductId(String id) { bool get isValid => id.startsWith('prd_'); }
 
 void createOrder(UserId user, ProductId product, int qty) { }
 createOrder(UserId('usr_42'), ProductId('prd_99'), 5);  // ✅ safe
@@ -408,7 +433,7 @@ extension type Positive(int value) implements int {
   // Inherits all int operations: +, -, *, etc.
 }
 
-// Sealed extension type for type-safe units
+// Type-safe units
 extension type Meters(double value) implements double {
   Meters operator +(Meters other) => Meters(value + other.value);
   Kilometers get toKm => Kilometers(value / 1000);
@@ -419,10 +444,14 @@ extension type Kilometers(double value) implements double {
 
 var d1 = Meters(500.0);
 var d2 = Meters(300.0);
-print(d1 + d2);             // Meters(800.0)
-print(d1.toKm);             // Kilometers(0.5)
-// d1 + Kilometers(1.0);    // ❌ type error — can't add different units
+print(d1 + d2);             // 800.0   (at runtime it's just a double — zero wrapper!)
+print(d1.toKm);             // 0.5
+// d1 + Kilometers(1.0);    // ❌ type error — can't add Kilometers to Meters
 ```
+
+:::info
+Because extension types vanish at runtime, `Meters(500.0) is double` is `true` and `.toString()` prints `500.0`. They also underpin Dart's modern `dart:js_interop` web APIs.
+:::
 
 ---
 

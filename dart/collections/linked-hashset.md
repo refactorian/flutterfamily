@@ -28,9 +28,9 @@ description: Complete guide to Dart's LinkedHashSet<E> — the default Set imple
 ## Key Insight: Default Set
 
 ```dart
-var s = {'a', 'b', 'c'};
-
 import 'dart:collection';
+
+var s = {'a', 'b', 'c'};
 print(s is LinkedHashSet); // true
 ```
 
@@ -360,7 +360,7 @@ var s = <String>{'banana', 'apple', 'cherry'};
 print(s.first); // 'banana' — insertion order, NOT alphabetical!
 
 // ✅ For sorted first:
-print(s.toList()..sort()..first); // 'apple'
+print((s.toList()..sort()).first); // 'apple'
 // Or use SplayTreeSet
 ```
 

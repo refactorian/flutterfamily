@@ -1,5 +1,5 @@
 ---
-sidebar_position: 24
+sidebar_position: 27
 title: Cheat Sheet
 description: Quick reference guide for Dart syntax, operators, collections, classes, null safety, async programming, and CLI commands.
 ---
@@ -17,6 +17,8 @@ final age   = 30;             // set once at runtime
 const pi    = 3.14159;        // compile-time constant
 late String email;            // non-null, initialized before use
 dynamic val = 42;             // no type checking — avoid
+var million = 1_000_000;      // digit separators (Dart 3.6+)
+var (_, y)  = (10, 20);       // wildcard `_` ignores unused values (Dart 3.7+)
 
 // Types
 int     n = 42;
@@ -88,10 +90,12 @@ x as T        // cast (throws if wrong)
 obj..a = 1..b()..c = 2       // chain calls on same object
 obj?..method()               // null-safe cascade
 
-// Spread
+// Spread & null-aware elements
 [...list1, ...list2]         // combine lists
 {...map1, ...map2}           // merge maps (right wins)
 [...?nullableList]           // null-safe spread
+['a', ?maybeB]               // omit if null (Dart 3.8+)
+{'k': ?maybeV}               // omit map entry if value is null (Dart 3.8+)
 ```
 
 ---
@@ -262,8 +266,8 @@ abstract class Shape {
 
 // Sealed class (Dart 3)
 sealed class Result<T> {}
-class Ok<T>  extends Result<T> { final T value; Ok(this.value); }
-class Err<T> extends Result<T> { final String msg; Err(this.msg); }
+final class Ok<T>  extends Result<T> { final T value; Ok(this.value); }
+final class Err<T> extends Result<T> { final String msg; Err(this.msg); }
 ```
 
 ---
@@ -285,8 +289,9 @@ class Point {
   Point.unit() : this(1, 0);
 
   // Factory
-  factory Point.fromJson(Map json) => Point(json['x'], json['y']);
-  factory Point.fromList(List l) => Point(l[0], l[1]);
+  factory Point.fromJson(Map<String, dynamic> json) =>
+      Point((json['x'] as num).toDouble(), (json['y'] as num).toDouble());
+  factory Point.fromList(List<double> l) => Point(l[0], l[1]);
 
   // Const
   const Point.zero() : x = 0, y = 0;
@@ -294,6 +299,16 @@ class Point {
   // Initializer list with assert
   Point.positive(this.x, this.y) : assert(x > 0 && y > 0);
 }
+
+// Private named parameters (Dart 3.12+)
+class Token {
+  final String _secret;
+  Token({required this._secret}); // caller passes Token(secret: '...')
+}
+
+// Primary constructors & `new`/`factory` shorthand (Dart 3.13+)
+class const Point2D(final double x, final double y);
+// Note: `final`/`var` on ordinary function/constructor params is disallowed in 3.13+
 ```
 
 ---
@@ -303,18 +318,20 @@ class Point {
 ```dart
 // Basic
 enum Direction { north, south, east, west }
-Direction.north.name;    // 'north'
-Direction.north.index;   // 0
-Direction.values;        // all values
-Direction.values.byName('east'); // Direction.east
+Direction.north.name;            // 'north'
+Direction.north.index;           // 0
+Direction.values;                // all values
+Direction.values.byName('east'); // Direction.east (throws if missing)
+Direction.values.asNameMap()['up']; // null if missing
 
-// Enhanced (Dart 2.17+)
-enum Planet {
+// Dot shorthands (Dart 3.10+)
+Direction d = .north;            // context type supplies Direction
+String label(Direction dir) => switch (dir) { .north => 'N', _ => 'Other' };
+
+// Enhanced (Dart 2.17+) / Primary constructor (Dart 3.13+)
+enum Planet(final double mass, final double radius) {
   earth(5.976e+24, 6.37814e6),
   mars(6.421e+23, 3.3972e6);
-
-  final double mass, radius;
-  const Planet(this.mass, this.radius);
 
   double get gravity => 6.674e-11 * mass / (radius * radius);
 }
@@ -402,8 +419,12 @@ nullable!                      // assert non-null (⚠️ throws if null)
 nullable ??= 'default'         // assign if null
 
 // Type promotion
-if (x != null) { x.length; }  // x promoted to String
+if (x != null) { x.length; }  // x promoted to String (also works on private final fields since 3.2!)
 if (x is String) { x.length; }// x promoted to String
+
+// Null-aware collection elements (Dart 3.8+)
+var list = ['a', ?nullable, 'b'];       // omitted when null
+var map  = {'k': ?nullable};            // entry omitted when null
 
 // Patterns (Dart 3)
 switch (x) {
@@ -435,8 +456,12 @@ try {
 }
 
 // Parallel
-var results = await Future.wait([f1, f2, f3]);
+var results = await Future.wait([f1, f2, f3]); // eagerError defaults to false
+var (a, b)  = await (fA, fB).wait;             // typed parallel (Dart 3)
 var fastest = await Future.any([f1, f2, f3]);
+
+// Fire and forget explicitly (from dart:async)
+unawaited(logEvent());
 
 // Stream
 Stream<int> count() async* { yield 1; yield 2; yield 3; }
@@ -532,7 +557,7 @@ extension IntExt on int {
 5.seconds                    // Duration(seconds: 5)
 10.range                     // [0,1,2,...,9]
 
-// Extension type (Dart 3) — zero-cost wrapper
+// Extension type (Dart 3.3+) — zero-cost wrapper
 extension type UserId(int id) { bool get isValid => id > 0; }
 ```
 
@@ -598,8 +623,12 @@ import 'dart:async';
 Future.value(42);
 Future.delayed(Duration(seconds: 1), () => 'done');
 Future.wait([f1, f2]);
+unawaited(someFuture);
 StreamController<int>();
 Timer(Duration(seconds: 1), callback);
+
+import 'dart:js_interop';
+import 'package:web/web.dart' as web; // browser DOM (replaces legacy dart:html)
 
 import 'dart:collection';
 Queue<int>()..addFirst(1)..addLast(2);
@@ -717,13 +746,15 @@ dart run lib/file.dart      # run specific file
 dart test                   # run tests
 dart format .               # format all files
 dart analyze                # static analysis
-dart compile exe bin/app.dart -o app  # compile to native
+dart compile exe bin/app.dart -o app   # compile to native
 dart compile js bin/app.dart -o app.js # compile to JS
+dart compile wasm bin/app.dart         # compile to WebAssembly (WasmGC)
 dart pub get                # install deps
 dart pub upgrade            # upgrade deps
 dart pub add http           # add package
 dart pub outdated           # check for updates
 dart fix --apply            # auto-fix lint warnings
+dart migrate --dry-run      # upgrade SDK constraints & fixes (Dart 3.14+)
 dart doc                    # generate docs
 ```
 
@@ -732,24 +763,25 @@ dart doc                    # generate docs
 ## Type Quick Reference
 
 ```
-Object           ← base of all non-null types
-├── num
-│   ├── int      ← whole numbers
-│   └── double   ← floating point
-├── String
-├── bool
-├── List<E>
-├── Set<E>
-├── Map<K,V>
-├── Function
-├── Record
-└── Null         ← only 'null' has this type
+Object?          ← top type (everything including null)
+├── Object       ← base of all non-null types
+│   ├── num
+│   │   ├── int      ← whole numbers
+│   │   └── double   ← floating point
+│   ├── String
+│   ├── bool
+│   ├── List<E>
+│   ├── Set<E>
+│   ├── Map<K, V>
+│   ├── Function
+│   ├── Record
+│   └── Enum
+└── Null         ← only 'null' has this type (NOT a subtype of Object)
 
 T                → non-nullable T
 T?               → nullable T (T or null)
 dynamic          → opt out of type system
-Never            → function never returns
-Object?          → anything including null
+Never            → bottom type: expression never completes
 void             → intentionally discarding value
 ```
 
@@ -759,7 +791,7 @@ void             → intentionally discarding value
 
 ```yaml
 # analysis_options.yaml
-include: package:flutter_lints/flutter.yaml
+include: package:flutter_lints/flutter.yaml # or package:lints/recommended.yaml (6.x)
 
 linter:
   rules:

@@ -123,10 +123,10 @@ class _DataScreenState extends State<DataScreen> {
     return FutureBuilder<User>(
       future: _userFuture,
       builder: (context, snapshot) => switch (snapshot.connectionState) {
-        ConnectionState.waiting => const CircularProgressIndicator(),
-        ConnectionState.done when snapshot.hasError =>
+        .waiting => const CircularProgressIndicator(),
+        .done when snapshot.hasError =>
             Text('Error: ${snapshot.error}'),
-        ConnectionState.done => UserCard(user: snapshot.data!),
+        .done => UserCard(user: snapshot.data!),
         _ => const SizedBox.shrink(),
       },
     );
@@ -218,7 +218,7 @@ Future<void> _save() async {
 // Good:
 Future<void> _save() async {
   await saveData();
-  if (!mounted) return;          // ✅ guard
+  if (!mounted) return;          // ✅ guard in State (or `if (!context.mounted) return;` anywhere you have a BuildContext)
   Navigator.of(context).pop();   // ✅ safe
 }
 
@@ -238,6 +238,7 @@ void didChangeDependencies() {
 @override
 Widget build(BuildContext context) {
   final theme = Theme.of(context); // ✅ safest
+  return Text('Hello', style: theme.textTheme.bodyLarge);
 }
 
 // ✅ Extension for ergonomic context access
@@ -248,7 +249,7 @@ extension AppContext on BuildContext {
   double      get screenWidth  => MediaQuery.sizeOf(this).width;
   double      get screenHeight => MediaQuery.sizeOf(this).height;
   bool        get isTablet     => MediaQuery.sizeOf(this).width >= 600;
-  bool        get isDark       => Theme.of(this).brightness == Brightness.dark;
+  bool        get isDark       => Theme.of(this).brightness == .dark; // Dart 3.10+ dot shorthand
 
   void showSnack(String msg, {bool isError = false}) =>
       ScaffoldMessenger.of(this).showSnackBar(
@@ -316,16 +317,17 @@ class Todo {
         createdAt: createdAt ?? this.createdAt,
       );
 
-  // Value equality — required for setState to detect changes
+  // Value equality — required for setState / Riverpod to detect changes
   @override
   bool operator ==(Object other) =>
       other is Todo &&
       id == other.id &&
       title == other.title &&
-      isDone == other.isDone;
+      isDone == other.isDone &&
+      createdAt == other.createdAt;
 
   @override
-  int get hashCode => Object.hash(id, title, isDone);
+  int get hashCode => Object.hash(id, title, isDone, createdAt);
 
   @override
   String toString() => 'Todo($id, "$title", done=$isDone)';
@@ -347,13 +349,13 @@ Replace fragile `isLoading` / `errorMessage` / `data` triplets with a single typ
 sealed class UiState<T> {
   const UiState();
 }
-class Idle<T>    extends UiState<T> { const Idle(); }
-class Loading<T> extends UiState<T> { const Loading(); }
-class Success<T> extends UiState<T> {
+final class Idle<T>    extends UiState<T> { const Idle(); }
+final class Loading<T> extends UiState<T> { const Loading(); }
+final class Success<T> extends UiState<T> {
   final T data;
   const Success(this.data);
 }
-class Failure<T> extends UiState<T> {
+final class Failure<T> extends UiState<T> {
   final String message;
   final Object? cause;
   const Failure(this.message, [this.cause]);
@@ -382,11 +384,11 @@ class UserViewModel extends ChangeNotifier {
 // Widget — exhaustive, no fallthrough bugs
 Widget build(BuildContext context) {
   return switch (viewModel.state) {
-    Idle()              => const SizedBox.shrink(),
-    Loading()           => const Center(child: CircularProgressIndicator()),
-    Success(data: var u) => UserCard(user: u),
-    Failure(message: var m) => ErrorView(
-        message: m,
+    Idle()               => const SizedBox.shrink(),
+    Loading()            => const Center(child: CircularProgressIndicator()),
+    Success(:var data)   => UserCard(user: data),
+    Failure(:var message) => ErrorView(
+        message: message,
         onRetry: () => viewModel.load(widget.userId),
       ),
   };
@@ -522,8 +524,9 @@ GridView.count(
 )
 
 // ✅ Null-coalescing for optional callbacks
+// Note: passing `null` disables the button; `() {}` leaves it enabled as a no-op
 IconButton(
-  onPressed: onPressed ?? () {}, // or just: onPressed: onPressed
+  onPressed: onPressed ?? () {}, // or `onPressed: onPressed` to disable when null
   icon: const Icon(Icons.add),
 )
 
@@ -532,11 +535,19 @@ final controller = TextEditingController()
   ..text = initialValue
   ..selection = TextSelection.collapsed(offset: initialValue.length);
 
-// ✅ Pattern match on platform
+// ✅ Pattern match on platform (with Dart 3.10+ dot shorthands)
 final isIos = switch (Theme.of(context).platform) {
-  TargetPlatform.iOS || TargetPlatform.macOS => true,
+  .iOS || .macOS => true,
   _ => false,
 };
+
+// ✅ Dot shorthands in widget arguments (Dart 3.10+)
+// Works whenever the parameter's static type matches (enums, static constructors)
+const Column(
+  mainAxisAlignment: .center,
+  crossAxisAlignment: .start,
+  children: [Text('Title'), Text('Subtitle')],
+)
 
 // ✅ Using records for widget configuration
 typedef ButtonConfig = ({String label, IconData icon, VoidCallback onTap});

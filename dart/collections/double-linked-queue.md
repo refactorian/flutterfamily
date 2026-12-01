@@ -247,12 +247,12 @@ class LRUCache<K, V> {
     if (entry == null) return null;
 
     // Move to end (most recently used)
+    final value = entry.element.value;
     entry.remove();
-    final newEntry = MapEntry(key, entry.element.value);
-    _queue.addLast(newEntry);
+    _queue.addLast(MapEntry(key, value));
     _map[key] = _queue.lastEntry()!;
 
-    return entry.element.value;
+    return value;
   }
 
   void put(K key, V value) {

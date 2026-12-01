@@ -15,7 +15,7 @@ Dart provides several mechanisms to make collections **immutable** or **unmodifi
 ```mermaid
 graph TD
     A["const collection\n(compile-time constant,\ndeeply immutable)"]
-    B["List.unmodifiable()\n(runtime immutable copy,\ncontents deeply frozen)"]
+    B["List.unmodifiable()\n(runtime immutable copy,\nshallowly unmodifiable)"]
     C["UnmodifiableListView\n(read-only window\nover mutable source)"]
     D["final variable\n(ref can't change,\ncontents CAN change)"]
 
@@ -315,7 +315,7 @@ final list = [1, 2, 3];
 list.add(4); // ✅ This works! final only locks the variable, not contents.
 ```
 
-### ❌ Mutating `const` in a `const` constructor
+### ❌ Mutating a `const` collection at runtime
 
 ```dart
 const myList = [1, 2, 3];
@@ -339,12 +339,16 @@ print(view.length); // 4 — view sees the change!
 ### ❌ Returning mutable internal state from a getter
 
 ```dart
-class Store {
-  final List<String> _items = [];
+import 'dart:collection';
 
+class BadStore {
+  final List<String> _items = [];
   // ❌ Caller can mutate internal state!
   List<String> get items => _items;
+}
 
+class Store {
+  final List<String> _items = [];
   // ✅ Safe: return unmodifiable view
   List<String> get items => UnmodifiableListView(_items);
 }

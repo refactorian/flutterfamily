@@ -416,6 +416,8 @@ print(shared); // {read}
 ### Example 3: Search History (Unique, Ordered)
 
 ```dart
+import 'dart:collection';
+
 class SearchHistory {
   final LinkedHashSet<String> _history = LinkedHashSet();
   static const int maxEntries = 10;
@@ -435,6 +437,8 @@ class SearchHistory {
 ### Example 4: Graph — Visited Nodes
 
 ```dart
+import 'dart:collection';
+
 // BFS using a Set to track visited nodes
 Map<int, List<int>> graph = {
   1: [2, 3],
@@ -456,7 +460,7 @@ List<int> bfs(int start) {
   while (queue.isNotEmpty) {
     final node = queue.removeFirst();
     result.add(node);
-    for (final neighbor in graph[node] ?? []) {
+    for (final neighbor in graph[node] ?? const <int>[]) {
       if (!visited.contains(neighbor)) {
         visited.add(neighbor);
         queue.add(neighbor);
@@ -466,7 +470,6 @@ List<int> bfs(int start) {
   return result;
 }
 
-import 'dart:collection';
 print(bfs(1)); // [1, 2, 3, 4, 5, 6]
 ```
 
@@ -510,8 +513,8 @@ class _MultiSelectListState extends State<MultiSelectList> {
 ### ❌ Using `{}` for an empty set
 
 ```dart
-var s = {};      // ❌ This is Map<dynamic, dynamic>!
-var s = <int>{}; // ✅ This is Set<int>
+var emptyMap = {};    // ❌ This is Map<dynamic, dynamic>!
+var emptySet = <int>{}; // ✅ This is Set<int>
 ```
 
 ### ❌ Expecting a specific iteration order from `HashSet`
@@ -542,13 +545,14 @@ if (set.contains(9999)) { ... }
 ### ❌ Comparing sets with `==`
 
 ```dart
+import 'package:collection/collection.dart';
+
 var a = {1, 2, 3};
 var b = {1, 2, 3};
 print(a == b); // false — different object references
 
 // ✅ Use SetEquality from package:collection
-import 'package:collection/collection.dart';
-print(const SetEquality().equals(a, b)); // true
+print(const SetEquality<int>().equals(a, b)); // true
 
 // ✅ Or check containsAll in both directions
 print(a.containsAll(b) && b.containsAll(a)); // true

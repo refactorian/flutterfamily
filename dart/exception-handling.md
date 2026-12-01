@@ -11,7 +11,7 @@ Dart distinguishes between **Exceptions** (expected, recoverable problems) and *
 ## Exceptions vs Errors
 
 ```
-Throwable
+Object                       ← any non-null object can be thrown (there's no Throwable)
 ├── Exception                ← Expected problems — catch and handle
 │   ├── FormatException
 │   ├── IOException
@@ -24,10 +24,12 @@ Throwable
     ├── RangeError
     ├── ArgumentError
     ├── StateError
-    ├── NullThrownError
+    ├── UnsupportedError / UnimplementedError
+    ├── ConcurrentModificationError
     ├── StackOverflowError
     ├── OutOfMemoryError
-    └── LateInitializationError
+    └── LateError                ← "LateInitializationError: Field 'x' has not been initialized"
+                                   (internal class — you'll see it in logs, but can't name it in `on`)
 ```
 
 > **Rule:** Catch `Exception` subclasses. Let `Error` subclasses crash — they indicate a bug that needs fixing, not a runtime condition to handle.
@@ -109,7 +111,8 @@ StateError('Iterator already exhausted')    // object in wrong state
 UnsupportedError('Cannot add to fixed-length list')
 UnimplementedError('subclass must implement area()')
 ConcurrentModificationError()               // modified collection during iteration
-CyclicInitializationError()                 // circular static initializer
+// (NullThrownError and CyclicInitializationError were removed in Dart 3;
+//  `1 ~/ 0` now throws UnsupportedError — IntegerDivisionByZeroException is deprecated)
 
 // dart:io
 SocketException('Connection refused')       // network
@@ -170,8 +173,9 @@ class NetworkException extends AppException {
       : super(msg, statusCode: 503, cause: cause);
 }
 
-class TimeoutException extends NetworkException {
-  const TimeoutException(String url)
+// (Named to avoid clashing with dart:async's TimeoutException)
+class RequestTimeoutException extends NetworkException {
+  const RequestTimeoutException(String url)
       : super('Request timed out: $url');
 }
 
@@ -228,7 +232,7 @@ throw ArgumentError.value(age, 'age', 'Must be non-negative');
 
 // Throw in expression context (arrow functions, ternaries)
 String orThrow(String? s) =>
-    s?.isNotEmpty == true ? s! : throw ArgumentError('Required');
+    s != null && s.isNotEmpty ? s : throw ArgumentError('Required'); // s is promoted, no ! needed
 
 T requireNonNull<T>(T? value, String name) =>
     value ?? (throw ArgumentError.notNull(name));
@@ -243,13 +247,20 @@ Future<User> fetchUser(int id) async {
   }
 }
 
-// Wrapping exceptions — add context
+// Wrapping exceptions — add context, keep the cause
 Future<User> getUser(int id) async {
   try {
     return await db.findUser(id);
   } on DatabaseException catch (e) {
-    throw NotFoundException('User $id', cause: e);
+    throw AppException('User $id could not be loaded', cause: e);
   }
+}
+
+// Throwing a DIFFERENT error but keeping the original stack trace (Dart 2.16+)
+try {
+  parseConfig();
+} on FormatException catch (e, st) {
+  Error.throwWithStackTrace(AppException('Bad config: ${e.message}'), st);
 }
 ```
 
@@ -276,23 +287,27 @@ someAsyncOperation();
 
 // ✅ Always handle or return
 await someAsyncOperation();
-// or
-someAsyncOperation().catchError((e) => logger.error(e));
-// or
-unawaited(someAsyncOperation()); // explicit fire-and-forget (import 'package:meta/meta.dart')
+// or attach a handler
+someAsyncOperation().onError((e, st) => logger.error(e, st));
+// or mark it as intentionally fire-and-forget (unawaited is in dart:async)
+unawaited(someAsyncOperation());
+// or explicitly discard both the result AND any error
+someAsyncOperation().ignore();
 
-// Future.wait — if ANY future fails, the whole thing fails
+// Future.wait — if ANY future fails, the whole thing fails with the first error
 try {
   var results = await Future.wait([fetchA(), fetchB(), fetchC()]);
 } catch (e) {
-  // One of them failed — others may have succeeded
+  // One of them failed — the successful results are lost
 }
 
-// eagerError: false — collect all results/errors
-var results = await Future.wait(
-  [fetchA(), fetchB(), fetchC()],
-  eagerError: false,          // wait for all even if some fail
-);
+// Need partial results? Use .wait (Dart 3) and catch ParallelWaitError
+try {
+  var (a, b, c) = await (fetchA(), fetchB(), fetchC()).wait;
+} on ParallelWaitError catch (e) {
+  print(e.values); // successful values (null where a future failed)
+  print(e.errors); // AsyncError for each failure (null where it succeeded)
+}
 ```
 
 ---
@@ -320,7 +335,8 @@ void main() {
   );
 }
 
-// Flutter-specific: also catch Flutter framework errors
+// Flutter-specific — the approach Flutter's docs recommend for apps
+// (runZonedGuarded is still handy for pure-Dart CLIs and servers)
 void main() {
   FlutterError.onError = (FlutterErrorDetails details) {
     FlutterError.presentError(details);
@@ -360,18 +376,18 @@ sealed class Result<T> {
     Err(message: var m) => err(m),
   };
 
-  T? get valueOrNull   => this is Ok<T> ? (this as Ok<T>).value : null;
-  String? get errorOrNull => this is Err<T> ? (this as Err<T>).message : null;
+  T? get valueOrNull => switch (this) { Ok(:final value) => value, Err() => null };
+  String? get errorOrNull => switch (this) { Ok() => null, Err(:final message) => message };
   bool get isOk  => this is Ok<T>;
   bool get isErr => this is Err<T>;
 }
 
-class Ok<T>  extends Result<T> {
+final class Ok<T>  extends Result<T> {
   final T value;
   const Ok(this.value);
 }
 
-class Err<T> extends Result<T> {
+final class Err<T> extends Result<T> {
   final String message;
   final Object? cause;
   const Err(this.message, [this.cause]);
@@ -420,6 +436,8 @@ Future<void> loadProfile(int id) async {
 | Functional pipelines / no side effects | `Result<T>` sealed type |
 | Unhandled errors across entire app | `runZonedGuarded` / `FlutterError.onError` |
 | Log and re-throw | `rethrow` (never `throw e`) |
+| Convert to another error, keep the trace | `Error.throwWithStackTrace(newError, st)` |
+| Deliberately ignore a Future's outcome | `unawaited(f)` / `f.ignore()` |
 
 ---
 

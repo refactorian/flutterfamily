@@ -144,7 +144,7 @@ print(q); // {1, 2, 3, 4}
 
 #### `add(E value)`
 
-Alias for `addLast`. Implements `Iterable.add`.
+Alias for `addLast`. Adds an element to the back of the queue.
 
 ```dart
 var q = Queue<int>();
@@ -369,7 +369,7 @@ List<String> bfs(String start) {
   while (queue.isNotEmpty) {
     final node = queue.removeFirst(); // FIFO
     order.add(node);
-    for (final neighbor in graph[node] ?? []) {
+    for (final neighbor in graph[node] ?? const <String>[]) {
       if (!visited.contains(neighbor)) {
         visited.add(neighbor);
         queue.addLast(neighbor);

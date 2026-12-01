@@ -58,13 +58,13 @@ import 'dart:collection';
 
 ## Defining a `LinkedListEntry`
 
-**Your class must extend `LinkedListEntry<YourClass>`** — this is the key difference from `Queue` or `List`.
+**Your class must extend `LinkedListEntry<YourClass>`** — this is the key difference from `Queue` or `List`. Because `LinkedListEntry` is a `base class` in Dart 3+, subclasses must be marked `final`, `base`, or `sealed`:
 
 ```dart
 import 'dart:collection';
 
-// Define your entry type
-class NumberEntry extends LinkedListEntry<NumberEntry> {
+// Define your entry type (must be final, base, or sealed)
+final class NumberEntry extends LinkedListEntry<NumberEntry> {
   int value;
   NumberEntry(this.value);
 
@@ -255,25 +255,25 @@ for (var e in list) {
   if (e.value == 3) { found = e; break; }
 }
 
-// Or using Iterable methods (lazy)
-found = list.firstWhere((e) => e.value == 3, orElse: null);
+// Or using Iterable methods (Dart 3+ where + firstOrNull)
+found = list.where((e) => e.value == 3).firstOrNull;
 ```
 
 #### Bidirectional traversal
 
 ```dart
 // Forward
-var current = list.first;
+NumberEntry? current = list.isEmpty ? null : list.first;
 while (current != null) {
   print(current.value);
   current = current.next;
 }
 
 // Backward
-var current = list.last;
-while (current != null) {
-  print(current.value);
-  current = current.previous;
+NumberEntry? tail = list.isEmpty ? null : list.last;
+while (tail != null) {
+  print(tail.value);
+  tail = tail.previous;
 }
 ```
 
@@ -303,7 +303,7 @@ import 'dart:collection';
 
 enum TokenType { identifier, number, operator, keyword }
 
-class Token extends LinkedListEntry<Token> {
+final class Token extends LinkedListEntry<Token> {
   final TokenType type;
   final String value;
   Token(this.type, this.value);
@@ -339,7 +339,7 @@ class TokenStream {
 ```dart
 import 'dart:collection';
 
-class Order extends LinkedListEntry<Order> {
+final class Order extends LinkedListEntry<Order> {
   final String id;
   final double price;
   final int quantity;
@@ -384,7 +384,7 @@ typedef Middleware = Map<String, dynamic> Function(
     Map<String, dynamic> context,
     Map<String, dynamic> Function() next);
 
-class MiddlewareEntry extends LinkedListEntry<MiddlewareEntry> {
+final class MiddlewareEntry extends LinkedListEntry<MiddlewareEntry> {
   final Middleware middleware;
   MiddlewareEntry(this.middleware);
 }
@@ -400,8 +400,8 @@ class Pipeline {
     var current = _middlewares.isEmpty ? null : _middlewares.first;
 
     Map<String, dynamic> next() {
-      if (current == null) return context;
-      final entry = current!;
+      final entry = current;
+      if (entry == null) return context;
       current = entry.next;
       return entry.middleware(context, next);
     }
@@ -419,10 +419,10 @@ class Pipeline {
 
 ```dart
 // ❌ Won't compile — String doesn't extend LinkedListEntry
-var list = LinkedList<String>();
+// var list = LinkedList<String>();
 
-// ✅ Must define a wrapper class
-class StringEntry extends LinkedListEntry<StringEntry> {
+// ✅ Must define a final/base wrapper class
+final class StringEntry extends LinkedListEntry<StringEntry> {
   final String value;
   StringEntry(this.value);
 }

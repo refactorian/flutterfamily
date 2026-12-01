@@ -117,8 +117,10 @@ abstract class Shape {
   double get perimeter;
 
   // Concrete getter using abstract ones
-  bool get isLargerThan(Shape other) => area > other.area; // not valid syntax
   double get areaToPerimeterRatio => area / perimeter;
+
+  // Getters can't take parameters — anything that needs an argument is a method
+  bool isLargerThan(Shape other) => area > other.area;
 
   String get summary =>
       '${runtimeType}: area=${area.toStringAsFixed(2)}, '
@@ -190,7 +192,7 @@ class HeavyDocument {
   }
 }
 
-var doc = HeavyDocument(bigText);
+var doc = HeavyDocument('first line\nsecond line');
 // Nothing computed yet
 
 print(doc.lineCount);     // computed now, cached
@@ -206,10 +208,15 @@ print(doc.lineCount);     // from cache — not recomputed
 class Color {
   final int _r, _g, _b;
 
-  const Color(int r, int g, int b)
-      : _r = r.clamp(0, 255),
-        _g = g.clamp(0, 255),
-        _b = b.clamp(0, 255);
+  // const constructors can't call methods like clamp(), so validate with assert…
+  const Color(this._r, this._g, this._b)
+      : assert(_r >= 0 && _r <= 255),
+        assert(_g >= 0 && _g <= 255),
+        assert(_b >= 0 && _b <= 255);
+
+  // …and offer a non-const factory that clamps out-of-range input
+  factory Color.clamped(int r, int g, int b) =>
+      Color(r.clamp(0, 255), g.clamp(0, 255), b.clamp(0, 255));
 
   // Getters expose components
   int get red   => _r;
@@ -230,9 +237,8 @@ class Color {
   Color withRed(int r)   => Color(r, _g, _b);
   Color withGreen(int g) => Color(_r, g, _b);
   Color withBlue(int b)  => Color(_r, _g, b);
-  Color withAlpha(int a) => ColorWithAlpha(_r, _g, _b, a);
 
-  Color mix(Color other, {double ratio = 0.5}) => Color(
+  Color mix(Color other, {double ratio = 0.5}) => Color.clamped(
     (_r + (other._r - _r) * ratio).round(),
     (_g + (other._g - _g) * ratio).round(),
     (_b + (other._b - _b) * ratio).round(),
@@ -252,7 +258,7 @@ class Color {
 const red  = Color(255, 0, 0);
 const blue = Color(0, 0, 255);
 var purple = red.mix(blue);
-print(purple.hex);     // #7f007f
+print(purple.hex);     // #800080  (127.5 rounds to 128)
 print(purple.isDark);  // true
 ```
 
@@ -261,23 +267,29 @@ print(purple.isDark);  // true
 ## Getters on Abstract & Interface Classes
 
 ```dart
-// Interface — defines what callers can read
-abstract interface class Measurable {
+import 'dart:math';
+
+// Abstract class — abstract getters plus default implementations
+abstract class Measurable {
+  const Measurable();
+
   double get width;
   double get height;
   double get area => width * height;   // default implementation
   double get aspectRatio => width / height;
 }
 
-// Implementing class
-class ImageAsset implements Measurable {
+// EXTENDING inherits area and aspectRatio
+class ImageAsset extends Measurable {
   @override final double width;
   @override final double height;
   final String path;
 
   const ImageAsset(this.path, {required this.width, required this.height});
-  // area and aspectRatio are inherited from the interface default
 }
+
+// ⚠️ IMPLEMENTING never inherits code — `class X implements Measurable`
+// would have to define width, height, area, AND aspectRatio itself.
 
 // Mixin-style — add getter behaviour
 mixin Dimensioned {
@@ -322,8 +334,7 @@ class PasswordField {
   String _hash(String s) => s; // simplified
 }
 
-// Different types for get and set (not directly supported in Dart,
-// but you can approximate it by naming differently)
+// One stored value, several views — each with its own getter/setter pair
 class Scale {
   double _kg;
   Scale(this._kg);
@@ -352,13 +363,14 @@ print(s.kg.toStringAsFixed(1));  // 72.6
 | `T get name => expr;` | Arrow getter — single expression |
 | `T get name { ... return v; }` | Block getter — multi-line logic |
 | `set name(T v) { ... }` | Setter with optional validation |
-| `abstract T get name;` | Abstract getter — subclass must implement |
+| `T get name;` (in an abstract class) | Abstract getter — subclass must implement |
 | `@override T get name => ...` | Override parent getter |
 | `late final T name = expr;` | Lazy getter — computed once on first access |
 | `super.name` | Call parent getter from override |
 
 **Rules:**
-- A getter and a setter for the same name must have the same type
+- A getter and setter pair usually share a type. Current Dart also allows different types, such as a setter taking `num` while the getter returns `int`. Use this sparingly: it surprises readers.
+- Getters take no parameters, and setters take exactly one
 - No parentheses when calling: `obj.area` not `obj.area()`
 - Callers cannot tell if `area` is a field or a getter — that's the point
 - Keep getters **cheap** — callers assume property access is fast

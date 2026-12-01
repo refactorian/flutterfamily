@@ -49,9 +49,9 @@ print(Counter.total);   // 0
 Static constants are the right place for **class-scoped magic values**:
 
 ```dart
-class HttpStatus {
-  // Prevent instantiation — this class is a namespace for constants
-  HttpStatus._();
+// `abstract final class` (Dart 3) = can't be instantiated, extended, or
+// implemented — the idiomatic way to declare a pure namespace of constants.
+abstract final class HttpStatus {
 
   static const int ok                  = 200;
   static const int created             = 201;
@@ -97,6 +97,10 @@ print(HttpStatus.isSuccess(201));       // true
 print(HttpStatus.isServerError(503));   // true
 ```
 
+:::tip Namespace classes
+Before Dart 3, namespace classes used a private constructor (`HttpStatus._();`) to prevent instantiation. `abstract final class` does the same job and also blocks subclassing. If the constants don't need grouping, Effective Dart prefers plain top-level `const` declarations; for named sets of values, an [enum](./enums.md) is often better.
+:::
+
 ---
 
 ## Static Methods — Utility Classes
@@ -104,8 +108,7 @@ print(HttpStatus.isServerError(503));   // true
 ```dart
 import 'dart:math' as math;
 
-class MathUtils {
-  MathUtils._(); // prevent instantiation
+abstract final class MathUtils {
 
   static const double pi  = 3.14159265358979;
   static const double e   = 2.71828182845905;
@@ -156,17 +159,21 @@ print(MathUtils.hypotenuse(3, 4));     // 5.0
 
 ## Static Factory Methods
 
-The **factory constructor** is the standard Dart pattern, but static factory *methods* offer more flexibility — they can have any name, return nullable, and be overridden in subclasses:
+The **factory constructor** is the standard Dart pattern, but static factory *methods* offer more flexibility: they can return `null` or a `Future`, and they can declare their own type parameters. (Note: static methods are never overridden — a subclass's static method with the same name just *shadows* it.)
 
 ```dart
 class Temperature {
   final double _celsius;
   const Temperature._(this._celsius);
 
-  // Static factory methods — named, clear, flexible
-  static Temperature celsius(double c)    => Temperature._(c);
-  static Temperature fahrenheit(double f) => Temperature._((f - 32) * 5 / 9);
-  static Temperature kelvin(double k)     => Temperature._(k - 273.15);
+  // Static factory methods — named, clear, flexible.
+  // (A static member can't share a name with an instance member,
+  //  so these can't be called celsius/fahrenheit/kelvin.)
+  static Temperature fromCelsius(double c)    => Temperature._(c);
+  static Temperature fromFahrenheit(double f) => Temperature._((f - 32) * 5 / 9);
+  static Temperature fromKelvin(double k)     => Temperature._(k - 273.15);
+
+  static const Temperature freezing = Temperature._(0);
 
   // Safe parse — returns null instead of throwing
   static Temperature? tryParse(String s) {
@@ -182,13 +189,29 @@ class Temperature {
   String toString() => '${_celsius.toStringAsFixed(1)}°C';
 }
 
-var boiling  = Temperature.celsius(100);
-var bodyTemp = Temperature.fahrenheit(98.6);
-var absolute = Temperature.kelvin(0);
+var boiling  = Temperature.fromCelsius(100);
+var bodyTemp = Temperature.fromFahrenheit(98.6);
+var absolute = Temperature.fromKelvin(0);
 
 print(boiling);                           // 100.0°C
 print(bodyTemp.celsius.toStringAsFixed(1)); // 37.0
 print(absolute.celsius.toStringAsFixed(2)); // -273.15
+```
+
+### Dot shorthands for static members (Dart 3.10+)
+
+When the **context type** is known, you can drop the class name in front of a static member or constructor that returns that type:
+
+```dart
+Temperature t = .fromCelsius(100);     // Temperature.fromCelsius(100)
+Temperature f = .freezing;             // Temperature.freezing
+Temperature? p = .tryParse('21.5');    // works for nullable contexts too
+
+Duration timeout = .zero;              // Duration.zero
+Duration retry = .new(seconds: 3);     // Duration(seconds: 3) — `.new` is the unnamed constructor
+
+void schedule(Duration delay) {}
+schedule(.zero);                       // parameter type provides the context
 ```
 
 ---
@@ -253,8 +276,7 @@ class ApiClient {
 }
 
 // ✅ Static constants are safe — they can't be mutated
-class Durations {
-  Durations._();
+abstract final class Durations {
   static const Duration short   = Duration(milliseconds: 200);
   static const Duration medium  = Duration(milliseconds: 500);
   static const Duration long    = Duration(seconds: 2);
@@ -262,8 +284,8 @@ class Durations {
 }
 
 // ✅ Static methods with no side effects are safe
-class StringUtils {
-  StringUtils._();
+// (For helpers on String, an extension is often nicer: 'hi'.capitalize())
+abstract final class StringUtils {
   static String capitalize(String s) =>
       s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
   static bool isEmail(String s)  => s.contains('@') && s.contains('.');
@@ -307,8 +329,7 @@ print(Dog.type);        // dog
 Static fields can be initialized with expressions — they run **lazily**, the first time the field is accessed:
 
 ```dart
-class RegExPatterns {
-  RegExPatterns._();
+abstract final class RegExPatterns {
 
   // These are computed once on first access
   static final RegExp email   = RegExp(r'^[\w.-]+@[\w.-]+\.\w{2,}$');
@@ -337,7 +358,8 @@ print(RegExPatterns.isPhone('+1 555 0100'));        // true
 | Static constant | `static const T name = value;` | ✅ Compile-time | `Class.name` |
 | Static method | `static R method(params) {}` | ✅ No `this` | `Class.method()` |
 | Static getter | `static T get name => ...;` | ✅ | `Class.name` |
-| Static factory | `static T create() => T();` | ✅ | `Class.create()` |
+| Static factory | `static T create() => T();` | ✅ | `Class.create()` or `.create()` (3.10+) |
+| Namespace class | `abstract final class X { static ... }` | ✅ | `X.member` |
 | Instance field | `T name;` | ❌ Per object | `obj.name` |
 | Instance method | `R method() {}` | ❌ Has `this` | `obj.method()` |
 

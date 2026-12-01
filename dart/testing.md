@@ -1,5 +1,5 @@
 ---
-sidebar_position: 25
+sidebar_position: 24
 title: Testing in Dart
 description: Master Dart testing with unit tests, mocks, async testing, and test organization using the test and mockito packages.
 ---
@@ -14,9 +14,9 @@ Add the `test` package to your `pubspec.yaml`:
 
 ```yaml
 dev_dependencies:
-  test: ^1.25.0
-  mockito: ^5.4.4
-  build_runner: ^2.4.0   # needed for mockito code generation
+  test: ^1.33.0
+  mockito: ^5.8.1
+  build_runner: ^2.17.1   # needed for mockito code generation
 ```
 
 ```bash
@@ -272,19 +272,19 @@ void main() {
 
   // ── test that a Future throws
   test('failingFetch throws Exception', () async {
-    expect(
-      () async => await failingFetch(),
+    await expectLater(
+      failingFetch(),
       throwsA(isA<Exception>()),
     );
   });
 
   // ── expectLater — for Futures and Streams
-  test('future completes with a value', () {
-    expectLater(fetchGreeting('World'), completion('Hello, World!'));
+  test('future completes with a value', () async {
+    await expectLater(fetchGreeting('World'), completion('Hello, World!'));
   });
 
-  test('future throws', () {
-    expectLater(failingFetch(), throwsA(isA<Exception>()));
+  test('future throws', () async {
+    await expectLater(failingFetch(), throwsA(isA<Exception>()));
   });
 }
 ```
@@ -305,22 +305,22 @@ Stream<int> errorStream() async* {
 }
 
 void main() {
-  test('stream emits values in order', () {
-    expectLater(
+  test('stream emits values in order', () async {
+    await expectLater(
       countStream(4),
       emitsInOrder([1, 2, 3, 4, emitsDone]),
     );
   });
 
-  test('stream emits specific values', () {
-    expectLater(
+  test('stream emits specific values', () async {
+    await expectLater(
       countStream(5),
       emitsInOrder([1, 2, 3, 4, 5]),
     );
   });
 
-  test('stream emits an error then closes', () {
-    expectLater(
+  test('stream emits an error then closes', () async {
+    await expectLater(
       errorStream(),
       emitsInOrder([
         1,
@@ -329,8 +329,8 @@ void main() {
     );
   });
 
-  test('stream contains a value anywhere', () {
-    expectLater(countStream(10), emitsThrough(5));
+  test('stream contains a value anywhere', () async {
+    await expectLater(countStream(10), emitsThrough(5));
   });
 
   // Collect stream to list and inspect
@@ -434,8 +434,8 @@ void main() {
     test('throws ArgumentError when user not found', () async {
       when(mockRepo.findById('999')).thenAnswer((_) async => null);
 
-      expect(
-        () async => await service.getUser('999'),
+      await expectLater(
+        service.getUser('999'),
         throwsA(
           isA<ArgumentError>().having(
             (e) => e.message,
@@ -450,8 +450,8 @@ void main() {
       when(mockRepo.findById(any))
           .thenThrow(Exception('DB connection lost'));
 
-      expect(
-        () async => await service.getUser('1'),
+      await expectLater(
+        service.getUser('1'),
         throwsA(isA<Exception>()),
       );
     });
@@ -507,7 +507,7 @@ If you prefer not to run `build_runner`, use `mocktail`:
 
 ```yaml
 dev_dependencies:
-  mocktail: ^1.0.4
+  mocktail: ^1.0.5
 ```
 
 ```dart
@@ -675,6 +675,7 @@ test('withdraw throws when balance insufficient', () {
 
 ```dart
 @Tags(['slow', 'integration'])
+import 'dart:io';
 import 'package:test/test.dart';
 
 void main() {
@@ -684,7 +685,7 @@ void main() {
 
   test('mobile only', () async {
     // ...
-  }, skip: !Platform.isAndroid && !Platform.isIOS);
+  }, skip: !Platform.isAndroid && !Platform.isIOS ? 'Mobile platforms only' : false);
 }
 ```
 
@@ -704,7 +705,7 @@ dart test --tags integration
 # Collect coverage (requires coverage package)
 dart pub global activate coverage
 dart test --coverage=coverage/
-format_coverage --lcov --in=coverage/ --out=coverage/lcov.info --packages=.dart_tool/package_config.json
+dart pub global run coverage:format_coverage --lcov --in=coverage/ --out=coverage/lcov.info --packages=.dart_tool/package_config.json
 genhtml coverage/lcov.info -o coverage/html
 
 # Flutter

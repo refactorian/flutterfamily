@@ -140,12 +140,14 @@ void createUser({
 
 // ✅ Avoid boolean parameters — use enums instead
 // Bad:
-void connect(String host, bool secure) {}
-connect('api.example.com', true);  // what does true mean?
+// void connect(String host, bool secure) {}
+// connect('api.example.com', true);  // what does true mean?
 // Good:
 enum ConnectionMode { secure, plain }
 void connect(String host, ConnectionMode mode) {}
 connect('api.example.com', ConnectionMode.secure);
+// Dart 3.10+ dot shorthand:
+connect('api.example.com', .secure);
 
 // ✅ Return early — avoid deep nesting
 // Bad:
@@ -177,9 +179,8 @@ String process(String? input) {
 // Good: late String name; // or just: String name = '';
 
 // ✅ Provide defaults rather than propagating nulls
-String displayName(String? name) => name?.trim().isNotEmpty == true
-    ? name!
-    : 'Anonymous';
+String displayName(String? name) =>
+    name != null && name.trim().isNotEmpty ? name : 'Anonymous';
 
 // ✅ Use null-aware operators to stay concise
 String? city = user.address?.city;
@@ -226,8 +227,8 @@ Future<void> saveData() async {
   print('saved');
 }
 
-// ✅ Mark fire-and-forget intentionally
-import 'package:meta/meta.dart';
+// ✅ Mark fire-and-forget intentionally (unawaited comes from dart:async)
+import 'dart:async';
 unawaited(analytics.track('page_view'));  // explicit, documented
 
 // ✅ Catch errors where you can act on them
@@ -242,14 +243,16 @@ Future<void> loadProfile() async {
   }
 }
 
-// ✅ Use Future.wait for parallel work — don't await sequentially if independent
+// ✅ Use .wait (Dart 3) or Future.wait for parallel work — don't await sequentially
 // Bad (4 seconds if each takes 1s):
 final a = await fetchA();
 final b = await fetchB();
 final c = await fetchC();
 final d = await fetchD();
-// Good (1 second total):
-final [a, b, c, d] = await Future.wait([fetchA(), fetchB(), fetchC(), fetchD()]);
+// Good (1 second total, and preserves distinct types with records):
+final (ra, rb, rc, rd) = await (fetchA(), fetchB(), fetchC(), fetchD()).wait;
+// Or for a homogeneous list:
+final list = await [fetchA(), fetchB()].wait;
 
 // ✅ Handle stream errors — always provide onError
 stream.listen(
@@ -393,10 +396,15 @@ var mixed = <Object>[1, 'a', 2, 'b', 3];
 var ints = mixed.whereType<int>().toList(); // [1, 2, 3]
 
 // ✅ Avoid unnecessary work in frequently called code
-// Bad — allocates a new list on every call to getNames():
-List<String> get names => users.map((u) => u.name).toList();
-// Good:
-late final names = users.map((u) => u.name).toList();
+class UserDirectory {
+  final List<User> users;
+  UserDirectory(this.users);
+
+  // Bad — allocates a new list on every call to getNames():
+  // List<String> get names => users.map((u) => u.name).toList();
+  // Good — computed once on first access:
+  late final List<String> names = users.map((u) => u.name).toList();
+}
 ```
 
 ---
@@ -460,7 +468,7 @@ test('truncate handles string shorter than max', () =>
 test('truncate handles exact length', () =>
     expect('hello'.truncate(5), 'hello'));
 test('truncate truncates longer strings', () =>
-    expect('hello world'.truncate(8), 'hello...'));
+    expect('hello world'.truncate(8, ellipsis: '...'), 'hello...'));
 ```
 
 ---
@@ -580,10 +588,14 @@ var m2 = <String, int>{}; // Map<String, int> ✅
 dart analyze
 
 # Common lint rules to enable (analysis_options.yaml)
-# include: package:flutter_lints/flutter.yaml  ← start here
+# include: package:lints/recommended.yaml      ← pure Dart (6.x)
+# include: package:flutter_lints/flutter.yaml  ← Flutter (6.x)
 
 # Auto-fix many issues
 dart fix --apply
+
+# Upgrade SDK constraints & apply migration fixes (Dart 3.14+)
+dart migrate --apply
 
 # Format all code
 dart format .
@@ -605,7 +617,9 @@ linter:
     prefer_const_constructors: true
     prefer_const_declarations: true
     unnecessary_const: true
-    avoid_print: true              # use logger instead
+    avoid_print: true                    # use logger instead
+    use_null_aware_elements: true        # [?x] instead of if (x != null) x (lints 6.1+)
+    unnecessary_underscores: true        # use _ instead of __ (lints 6.0+)
 
     # Safety
     avoid_dynamic_calls: true
@@ -613,10 +627,11 @@ linter:
     cancel_subscriptions: true
     close_sinks: true
     unawaited_futures: true
+    discarded_futures: true
 
     # Design
     avoid_positional_boolean_parameters: true
-    prefer_named_parameters_for_booleans: true  # not available yet, but aim for it
+    parameter_assignments: true          # disallow reassigning parameters (replaces `final` on params)
 
 analyzer:
   errors:

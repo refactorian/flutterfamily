@@ -169,13 +169,15 @@ class UserProfile {
 // Generates: user_profile.g.dart  with _$UserProfileFromJson/_$UserProfileToJson
 
 @freezed
-class Counter with _$Counter {
+abstract class Counter with _$Counter {
   const factory Counter({
     @Default(0) int value,
     @Default(false) bool isLoading,
   }) = _Counter;
 }
 // Generates: copyWith, ==, hashCode, toString, fromJson, toJson
+// (Since Freezed 3+, classes with factory constructors must be `abstract` or `sealed`;
+//  Freezed 4+ also supports Dart 3.13 primary constructors directly.)
 ```
 
 ---
@@ -266,53 +268,54 @@ void main() async {
 void workerIsolate(SendPort mainSendPort) {
   // Create a port for receiving messages from main
   final workerReceivePort = ReceivePort();
-  // Send our receive port to main so it can talk to us
+  // Send our send port to main so it can talk to us
   mainSendPort.send(workerReceivePort.sendPort);
 
   workerReceivePort.listen((message) {
-    if (message is int) {
-      // Do the heavy work
-      final result = _isPrime(message);
-      mainSendPort.send((number: message, isPrime: result));
+    if (message case (int n, SendPort replyTo)) {
+      // Do the heavy work and reply on the caller's port
+      replyTo.send((number: n, isPrime: _isPrime(n)));
     } else if (message == 'shutdown') {
       workerReceivePort.close();
     }
   });
 }
 
-Future<void> main() async {
+Future<void> runWorker() async {
   final mainReceivePort = ReceivePort();
   final isolate = await Isolate.spawn(workerIsolate, mainReceivePort.sendPort);
 
   // Get the worker's send port
   final workerSendPort = await mainReceivePort.first as SendPort;
 
-  // Set up response listener
+  // Send a request with a dedicated reply port
   final responses = ReceivePort();
-  workerSendPort.send(17); // Check if 17 is prime
+  workerSendPort.send((17, responses.sendPort));
 
-  // Listen for responses
-  final sub = responses.listen((msg) {
-    if (msg is ({int number, bool isPrime})) {
-      print('${msg.number} is prime: ${msg.isPrime}');
-    }
-  });
+  final msg = await responses.first;
+  if (msg case (:int number, :bool isPrime)) {
+    print('$number is prime: $isPrime'); // 17 is prime: true
+  }
 
   workerSendPort.send('shutdown');
-  await sub.cancel();
+  responses.close();
+  mainReceivePort.close();
   isolate.kill(priority: Isolate.immediate);
 }
+```
 
+```dart
 // ── In Flutter: use compute() ──────────────────────────────────────────
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 
-// compute() is just a convenient wrapper around Isolate.run
+// compute() wraps Isolate.run on native (and runs on the main thread on web)
 Future<Uint8List> compressImageInBackground(Uint8List imageBytes) {
   return compute(_compressImage, imageBytes);
 }
 
 Uint8List _compressImage(Uint8List bytes) {
-  // Top-level or static function — required for compute()
+  // Runs in background isolate on mobile/desktop
   return processImage(bytes);
 }
 ```
@@ -326,16 +329,16 @@ A `Zone` is an execution context that can intercept async operations, catch unha
 ```dart
 import 'dart:async';
 
-// ── Global error catching ─────────────────────────────────────────────
+// ── Global error catching (pure-Dart CLI/server) ──────────────────────
+// Note: Flutter apps generally prefer FlutterError.onError + PlatformDispatcher.instance.onError
 void main() {
   runZonedGuarded(
     () async {
-      // Every async operation in here is wrapped in this zone
-      runApp(const MyApp());
+      await runServer();
     },
     (Object error, StackTrace stack) {
       // Catches unhandled errors from ANYWHERE in the zone
-      FirebaseCrashlytics.instance.recordError(error, stack);
+      logger.error('Unhandled zone error', error, stack);
     },
   );
 }
@@ -384,17 +387,17 @@ void main() {
 }
 
 // ── Practical: request-scoped logging ────────────────────────────────
-Future<Response> handleHttpRequest(Request request) {
+Future<void> handleHttpRequest(String requestId, Future<void> Function() handle) {
   return runZoned(
-    () => _handle(request),
-    zoneValues: {#requestId: request.id, #startTime: DateTime.now()},
+    handle,
+    zoneValues: {#requestId: requestId, #startTime: DateTime.now()},
   );
 }
 
 void log(String msg) {
   final id = Zone.current[#requestId];
   final elapsed = DateTime.now().difference(Zone.current[#startTime] as DateTime);
-  print('[$id +${elapsed.inMs}ms] $msg');
+  print('[$id +${elapsed.inMilliseconds}ms] $msg');
 }
 ```
 
@@ -403,6 +406,7 @@ void log(String msg) {
 ## `dart:developer` — Debug Tools
 
 ```dart
+import 'dart:convert';
 import 'dart:developer';
 
 // log() — structured logging (visible in DevTools)
@@ -471,9 +475,9 @@ void reflectExample() {
 
 ---
 
-## The `extension type` (Dart 3) — Zero-Cost Wrappers
+## Extension Types (`extension type`, Dart 3.3+) — Zero-Cost Wrappers
 
-Extension types wrap an existing type with a new interface — **at zero runtime cost** (no boxing, no allocation).
+Extension types wrap an existing type with a new static interface — **at zero runtime cost** (no boxing, no allocation). See [Extensions → Extension Types](./extensions.md#extension-types-dart-33--zero-cost-wrappers) for more examples.
 
 ```dart
 // Without extension type: mix up IDs accidentally

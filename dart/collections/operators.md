@@ -23,6 +23,12 @@ final combined = [...listA, ...listB]; // [1, 2, 3, 4, 5, 6]
 // Null-aware spread
 List<int>? nullableList = null;
 final safeList = [0, ...?nullableList, 7]; // [0, 7]
+
+// Null-aware elements (Dart 3.8+) — omit single elements/entries when null
+String? middle;
+int? maxItems;
+final items = ['first', ?middle, 'last'];   // ['first', 'last']
+final params = {'q': 'dart', 'max': ?maxItems}; // {'q': 'dart'}
 ```
 
 ### Map Spreading
@@ -37,7 +43,7 @@ final finalConfig = {
   ...defaults,
   ...userPreferences,
 };
-// Result: {theme: 'dark', fontSize: 16, showNotifications: true}
+// Result: {theme: dark, fontSize: 16, showNotifications: true}
 ```
 
 ---
@@ -82,17 +88,17 @@ Be careful with methods that return a value instead of `void` or `this`. `list..
 Dart Records pair naturally with collections to create lightweight, type-safe tuples without writing custom classes.
 
 ```dart
-// List of records
-final List<(String name, int score)> leaderboard = [
-  ('Alice', 95),
-  ('Bob', 88),
-  ('Charlie', 92),
+// List of records with named fields
+final List<({String name, int score})> leaderboard = [
+  (name: 'Alice', score: 95),
+  (name: 'Bob', score: 88),
+  (name: 'Charlie', score: 92),
 ];
 
 // Sort list of records by score descending
 leaderboard.sort((a, b) => b.score.compareTo(a.score));
 
-for (final (name, score) in leaderboard) {
+for (final (:name, :score) in leaderboard) {
   print('$name: $score');
 }
 ```

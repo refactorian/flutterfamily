@@ -73,5 +73,5 @@ flowchart TD
 > **Default Rule of Thumb:**
 > - Need an ordered sequence? Use **`List`**.
 > - Need key-value lookup? Use **`Map`** (default `{}`).
-> - Need unique items? Use **`Set`** (default `{}`).
+> - Need unique items? Use **`Set`** (default `LinkedHashSet`, e.g. `{1, 2}` or `<T>{}`).
 > - Reach for specialized collections in `dart:collection` (`Queue`, `HashMap`, `SplayTreeMap`, `LinkedList`) when performance requirements or sorted constraints demand them.

@@ -110,7 +110,7 @@ List<T> bfs<T>(T start, Map<T, List<T>> adjacencyList) {
     final current = queue.removeFirst();
     result.add(current);
 
-    for (final neighbor in adjacencyList[current] ?? []) {
+    for (final neighbor in adjacencyList[current] ?? <T>[]) {
       if (visited.add(neighbor)) {
         queue.add(neighbor);
       }
@@ -136,7 +136,7 @@ List<T> dfs<T>(T start, Map<T, List<T>> adjacencyList) {
     final current = stack.removeLast();
     if (visited.add(current)) {
       result.add(current);
-      for (final neighbor in (adjacencyList[current] ?? []).reversed) {
+      for (final neighbor in (adjacencyList[current] ?? <T>[]).reversed) {
         if (!visited.contains(neighbor)) {
           stack.addLast(neighbor);
         }

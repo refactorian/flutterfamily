@@ -71,19 +71,19 @@ String processUser(User? user) {
 
 ## switch Statement
 
-### Classic switch (pre-Dart 3)
+### Classic switch (pre-Dart 3 style)
 
 ```dart
 var day = 'Monday';
 
 switch (day) {
-  case 'Monday':
+  case 'Monday':     // empty cases fall through to the next one
   case 'Tuesday':
   case 'Wednesday':
   case 'Thursday':
   case 'Friday':
     print('Weekday');
-    break;       // ← required in classic style to prevent fall-through
+    break;       // ← required before Dart 3; optional (and redundant) since Dart 3
   case 'Saturday':
   case 'Sunday':
     print('Weekend');
@@ -92,6 +92,8 @@ switch (day) {
     print('Unknown');
 }
 ```
+
+Dart has never allowed a **non-empty** case to fall through into the next one. Before Dart 3 you had to end each case with `break`, `continue`, `return`, or `throw`. Since Dart 3 the `break` is implicit.
 
 ### Modern switch Statement (Dart 3 — no `break` needed)
 
@@ -126,6 +128,14 @@ String arrow(Direction d) => switch (d) {
   Direction.east  => '→',
   Direction.west  => '←',
   // No default needed — enum is exhaustive!
+};
+
+// Dart 3.10+: dot shorthands — the enum type is inferred from `d`
+String arrowShort(Direction d) => switch (d) {
+  .north => '↑',
+  .south => '↓',
+  .east  => '→',
+  .west  => '←',
 };
 
 // Compute values inline
@@ -167,7 +177,7 @@ String category(int n) => switch (n) {
 ### switch with Type Patterns
 
 ```dart
-Object value = 3.14;
+Object? value = 3.14;
 
 switch (value) {
   case int n:    print('Integer: $n');
@@ -205,7 +215,7 @@ class PaymentPending extends PaymentResult { final DateTime eta; PaymentPending(
 String message(PaymentResult r) => switch (r) {
   PaymentSuccess(txId: var id)   => 'Paid! Transaction: $id',
   PaymentFailed(reason: var why) => 'Failed: $why',
-  PaymentPending(eta: var when)  => 'Pending until $when',
+  PaymentPending(:var eta)       => 'Pending until $eta', // `:var eta` = `eta: var eta`
 };
 
 // Add a new subclass → compiler error here → you can't miss it ✅
@@ -262,6 +272,11 @@ for (var entry in scores.entries) {
 // Destructured (Dart 3)
 for (var MapEntry(key: name, value: score) in scores.entries) {
   print('$name scored $score');
+}
+
+// Shorthand when the variable names match the getter names
+for (var MapEntry(:key, :value) in scores.entries) {
+  print('$key → $value');
 }
 
 // Keys only / values only
@@ -423,10 +438,14 @@ if (result case Ok(value: var data)) {
 ### Sequential async iteration
 
 ```dart
+import 'dart:convert';
+import 'dart:io';
+
 // await for — iterate a Stream one event at a time
 Stream<String> readLines(String path) async* {
   final file = File(path);
-  await for (var line in file.openRead().transform(utf8.decoder).transform(LineSplitter())) {
+  final lines = file.openRead().transform(utf8.decoder).transform(const LineSplitter());
+  await for (var line in lines) {
     yield line;
   }
 }
@@ -477,6 +496,7 @@ Future<void> batched(List<String> urls, {int batchSize = 5}) async {
 | Classic switch | `switch (x) { case v: break; }` | Needs `break` |
 | Dart 3 switch stmt | `switch (x) { case v: }` | No `break` needed |
 | Switch expression | `switch (x) { v => expr, }` | Returns a value |
+| Dot shorthand case | `case .north:` / `.north => ...` | Dart 3.10+ |
 | Guard clause | `case T x when x > 0:` | Filter within a case |
 | Classic for | `for (int i = 0; i < n; i++)` | Full control |
 | for-in | `for (var x in iterable)` | Clean iteration |

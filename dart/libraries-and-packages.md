@@ -52,10 +52,12 @@ import 'dart:collection';  // Queue, LinkedHashMap, SplayTreeMap, HashMap
 import 'dart:typed_data';  // Uint8List, ByteData, Int32List — binary data
 import 'dart:developer';   // log(), Timeline, inspect() — debugging tools
 import 'dart:ffi';         // Foreign Function Interface — call C code
-import 'dart:html';        // DOM API — web only (not available on native)
+import 'dart:js_interop';  // Modern JS/WebAssembly interop — web only
+// Note: dart:html is legacy and deprecated in Dart 3.14 — use package:web + dart:js_interop instead
 
 // ── External packages ───────────────────────────────────────────────
 import 'package:http/http.dart';                 // HTTP client
+import 'package:web/web.dart' as web;            // Browser DOM APIs (JS & Wasm)
 import 'package:flutter/material.dart';          // Flutter Material
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -115,13 +117,13 @@ Import different libraries depending on the platform:
 ```dart
 // Platform-adaptive imports — common pattern for cross-platform packages
 import 'storage_stub.dart'
-    if (dart.library.io)   'storage_io.dart'
-    if (dart.library.html) 'storage_web.dart';
+    if (dart.library.io)         'storage_io.dart'
+    if (dart.library.js_interop) 'storage_web.dart';
 
 // This imports:
 // On native (mobile/desktop): storage_io.dart   — uses dart:io File
-// On web:                     storage_web.dart  — uses dart:html localStorage
-// Otherwise (tests/other):    storage_stub.dart — no-op / mock
+// On web (JS and Wasm):       storage_web.dart  — uses package:web localStorage
+// Otherwise (other targets):  storage_stub.dart — no-op / fallback
 
 // The stub must define the same public API
 // storage_stub.dart:
@@ -145,17 +147,19 @@ Future<void> showChart() async {
   var chart = charts.LineChart(data: myData);
   // now safe to use
 }
+```
 
+```dart
 // In Flutter: useful for features not needed on startup
 import 'heavy_feature.dart' deferred as heavy;
 
-ElevatedButton(
+Widget buildFeatureButton() => ElevatedButton(
   onPressed: () async {
     await heavy.loadLibrary();  // loads lazily on first press
     heavy.openFeature();
   },
   child: const Text('Open Feature'),
-)
+);
 ```
 
 ---
@@ -172,29 +176,29 @@ export 'src/models/product.dart';
 // Export only specific symbols
 export 'src/auth.dart' show AuthService, AuthException;
 
-// Export everything except internal symbols
-export 'src/database.dart' hide DatabaseConfig, _ConnectionPool;
+// Export everything except internal public symbols
+export 'src/database.dart' hide DatabaseConfig, InternalPool;
 
 // Re-export with a prefix (Dart doesn't support this directly,
 // but you can import+export in one library)
 
 // Export with conditions (same as import conditions)
 export 'src/platform/storage_stub.dart'
-    if (dart.library.io)   'src/platform/storage_io.dart'
-    if (dart.library.html) 'src/platform/storage_web.dart';
+    if (dart.library.io)         'src/platform/storage_io.dart'
+    if (dart.library.js_interop) 'src/platform/storage_web.dart';
 ```
 
 ### The `part` / `part of` system (older style)
 
 ```dart
 // lib/my_library.dart
-library my_library;
+library; // unnamed library directive (named `library foo;` triggers unnecessary_library_name in lints 5+)
 
 part 'src/utils.dart';    // becomes part of this library
 part 'src/models.dart';
 
 // lib/src/utils.dart
-part of 'my_library.dart'; // required — links back
+part of '../my_library.dart'; // required — links back
 
 // Both files share the same library scope:
 // private _symbols in my_library.dart are visible in utils.dart
@@ -212,8 +216,7 @@ version: 1.0.0+1           # version: semver  +  build number
 
 # Minimum Dart/Flutter SDK
 environment:
-  sdk: '>=3.0.0 <4.0.0'
-  flutter: '>=3.10.0'
+  sdk: ^3.14.0
 
 # Runtime dependencies
 dependencies:
@@ -221,27 +224,27 @@ dependencies:
     sdk: flutter
 
   # Networking
-  http: ^1.2.0             # Simple HTTP
-  dio: ^5.4.0              # Advanced HTTP — interceptors, FormData, etc.
+  http: ^1.6.0             # Simple HTTP
+  dio: ^5.11.1             # Advanced HTTP — interceptors, FormData, etc.
 
   # State management
-  flutter_riverpod: ^2.5.0
-  # OR: provider, bloc, get — choose one
+  flutter_riverpod: ^3.5.0
+  # OR: provider, flutter_bloc — choose one
 
   # Navigation
-  go_router: ^13.0.0
+  go_router: ^18.1.5
 
   # Local storage
-  shared_preferences: ^2.2.0   # simple key-value
-  sqflite: ^2.3.0              # SQLite
-  hive_flutter: ^1.1.0         # fast NoSQL
+  shared_preferences: ^2.5.6   # simple key-value
+  sqflite: ^2.4.6              # SQLite
+  hive_ce_flutter: ^2.6.0      # community-maintained Hive fork (hive_flutter is unmaintained since 2021)
 
   # Utilities
-  freezed_annotation: ^2.4.0   # immutable data classes
-  json_annotation: ^4.8.0      # JSON serialization
-  intl: ^0.19.0                # i18n, date/number formatting
-  path_provider: ^2.1.0        # find device paths
-  get_it: ^7.6.0               # dependency injection
+  freezed_annotation: ^3.1.0   # immutable data classes
+  json_annotation: ^4.12.0     # JSON serialization
+  intl: ^0.20.3                # i18n, date/number formatting
+  path_provider: ^2.1.6        # find device paths
+  get_it: ^9.3.0               # dependency injection
 
   # From a git repo (not pub.dev)
   some_package:
@@ -257,12 +260,12 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0       # recommended lint rules
-  build_runner: ^2.4.0        # code generation runner
-  freezed: ^2.4.0             # generates copyWith, ==, toString
-  json_serializable: ^6.7.0   # generates fromJson / toJson
-  mockito: ^5.4.0             # mock generation for tests
-  very_good_analysis: ^6.0.0  # stricter lints (optional)
+  flutter_lints: ^6.0.0        # recommended lint rules (uses package:lints ^6.1.0)
+  build_runner: ^2.17.1        # code generation runner
+  freezed: ^4.0.3              # generates copyWith, ==, toString
+  json_serializable: ^6.15.2   # generates fromJson / toJson
+  mockito: ^5.8.1              # mock generation for tests
+  very_good_analysis: ^11.1.0  # stricter lints (optional)
 
 # Flutter-specific configuration
 flutter:
@@ -300,6 +303,9 @@ dart pub upgrade http
 
 # Check for newer versions (won't change pubspec)
 dart pub outdated
+
+# Upgrade SDK constraints and run automated migrations (Dart 3.14+)
+dart migrate --dry-run
 
 # Add a package (updates pubspec.yaml automatically)
 dart pub add http
@@ -346,25 +352,25 @@ dart pub publish                 # publish to pub.dev
 | Package | Stars | Purpose |
 |---------|-------|---------|
 | `sqflite` | ⭐⭐⭐⭐⭐ | SQLite — relational local DB |
-| `hive` | ⭐⭐⭐⭐⭐ | Fast local NoSQL (key-value with types) |
+| `hive_ce` | ⭐⭐⭐⭐ | Community-maintained Hive fork (`hive` / `hive_flutter` haven't been published since 2021–2022) |
 | `shared_preferences` | ⭐⭐⭐⭐⭐ | Simple persistent key-value store |
-| `isar` | ⭐⭐⭐⭐ | Fast local DB with query language |
-| `drift` | ⭐⭐⭐⭐ | Type-safe SQLite with code gen |
+| `drift` | ⭐⭐⭐⭐⭐ | Type-safe SQLite with code gen |
 
 ### Code Generation & Utilities
 | Package | Stars | Purpose |
 |---------|-------|---------|
-| `freezed` | ⭐⭐⭐⭐⭐ | Immutable classes, unions, copyWith |
-| `json_serializable` | ⭐⭐⭐⭐⭐ | fromJson/toJson code gen |
-| `built_value` | ⭐⭐⭐⭐ | Immutable values (older alternative to freezed) |
+| `freezed` | ⭐⭐⭐⭐⭐ | Immutable classes (`4.x`), unions, `copyWith` |
+| `json_serializable` | ⭐⭐⭐⭐⭐ | `fromJson`/`toJson` code gen |
+| `built_value` | ⭐⭐⭐⭐ | Immutable values (older alternative to `freezed`) |
 | `equatable` | ⭐⭐⭐⭐ | Value equality without boilerplate |
 
-### Testing
+### Testing & Lints
 | Package | Stars | Purpose |
 |---------|-------|---------|
+| `test` | ⭐⭐⭐⭐⭐ | Core Dart unit testing framework |
 | `mockito` | ⭐⭐⭐⭐⭐ | Mock generation for unit tests |
-| `mocktail` | ⭐⭐⭐⭐ | Mocking without code gen |
-| `golden_toolkit` | ⭐⭐⭐⭐ | Golden image (screenshot) tests |
+| `mocktail` | ⭐⭐⭐⭐⭐ | Mocking without code gen |
+| `lints` / `flutter_lints` | ⭐⭐⭐⭐⭐ | Official Dart (`6.x`) & Flutter (`6.x`) lint rule sets |
 | `patrol` | ⭐⭐⭐ | End-to-end Flutter testing |
 
 ---
@@ -390,12 +396,12 @@ my_utils/
 ├── README.md
 ├── CHANGELOG.md
 └── LICENSE
+```
 
-# lib/my_utils.dart — barrel file
-library my_utils;
-
+```dart
+// lib/my_utils.dart — barrel file
 export 'src/string_utils.dart';
-export 'src/date_utils.dart' hide _InternalHelper;
+export 'src/date_utils.dart' hide InternalHelper;
 ```
 
 ---

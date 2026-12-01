@@ -457,6 +457,8 @@ print(deepGet<bool>(user, ['preferences', 'notifications'])); // true
 ### Example 1: Cache System
 
 ```dart
+import 'dart:collection';
+
 class SimpleCache<K, V> {
   final int maxSize;
   final Map<K, V> _cache;
@@ -479,7 +481,6 @@ class SimpleCache<K, V> {
   void clear() => _cache.clear();
 }
 
-import 'dart:collection';
 void main() {
   var cache = SimpleCache<String, String>(maxSize: 3);
   cache.put('a', 'Apple');
@@ -619,7 +620,7 @@ import 'dart:convert';
 
 Future<void> loadUser() async {
   const jsonStr = '{"id": 1, "name": "Alice", "email": "alice@test.com"}';
-  final Map<String, dynamic> user = jsonDecode(jsonStr);
+  final user = jsonDecode(jsonStr) as Map<String, dynamic>;
 
   print(user['name']);  // Alice
   print(user['email']); // alice@test.com
@@ -673,10 +674,10 @@ print(m[key]); // null — hash changed!
 
 ```dart
 Map<String, int> scores = {'Alice': 90};
-int score = scores['Alice']; // ❌ compile error: int? not assignable to int
+// int bad = scores['Alice']; // ❌ compile error: int? not assignable to int
 
-int score = scores['Alice']!;        // ✅ with null assertion (if certain)
-int score = scores['Alice'] ?? 0;    // ✅ with default value
+int score1 = scores['Alice']!;     // ✅ with null assertion (if certain)
+int score2 = scores['Alice'] ?? 0; // ✅ with default value
 ```
 
 ---

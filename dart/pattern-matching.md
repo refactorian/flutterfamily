@@ -12,23 +12,33 @@ Pattern matching is one of Dart 3's most powerful features. A pattern simultaneo
 
 ```
 Patterns
-├── Logical         or (||),  and (&&)
-├── Relational      ==, !=, <, >, <=, >=
-├── Cast            expr as Type
+├── Logical         p1 || p2,  p1 && p2
+├── Relational      == c, != c, < c, > c, <= c, >= c
+├── Cast            pattern as Type
 ├── Null-check      pattern?
 ├── Null-assert     pattern!
-├── Constant        42, 'hello', true, const Foo()
-├── Variable        var x, final x, int x, _
-├── Identifier      (bare name)
-├── Wildcard        _
+├── Constant        42, 'hello', true, null, const Foo(), Color.red, .red (3.10+)
+├── Variable        var x, final x, int x, final int x
+├── Identifier      x  (a constant in switch cases; a new variable in declarations)
+├── Wildcard        _, int _
 ├── Parenthesized   (pattern)
-├── Type            SomeType()
-├── Object          ClassName(field: pattern, ...)
-├── Record          (pattern, ...) / (name: pattern, ...)
+├── Object          ClassName(field: pattern, :field), ClassName() for a type test
+├── Record          (pattern, ...) / (name: pattern, :name)
 ├── List            [pattern, ..., ...rest]
-├── Map             {'key': pattern, ...}
-└── Declaration     var (a, b) = record;
+└── Map             {'key': pattern, ...}
 ```
+
+### Where patterns can appear
+
+| Context | Example | Must always match? |
+|---------|---------|:---:|
+| Variable declaration | `var (a, b) = pair;` | ✅ irrefutable |
+| Assignment | `(a, b) = (b, a);` | ✅ irrefutable |
+| `for-in` loop | `for (var (k, v) in entries)` | ✅ irrefutable |
+| `switch` statement / expression | `case [var x, ...]:` | ❌ refutable — falls through to the next case |
+| `if-case` | `if (json case {'id': int id})` | ❌ refutable — runs the `else` branch |
+
+In irrefutable contexts the compiler must be able to prove the pattern matches, so only destructuring patterns (variables, records, lists, maps, objects, casts, null-asserts) are allowed there.
 
 ---
 
@@ -49,8 +59,11 @@ void describe(Object? value) {
 
     // Named constants
     case double.infinity:   print('infinity');
-    case double.nan:        print('NaN');
-    case Colors.red:        print('red widget color');
+    case Duration.zero:     print('zero duration');
+
+    // ⚠️ `case double.nan:` never matches — NaN is not equal to itself.
+    // Use a guard instead:
+    case double d when d.isNaN: print('NaN');
 
     // Const expressions
     case const Duration(seconds: 1): print('one second');
@@ -83,7 +96,7 @@ switch (value) {
   case final int n: print(n);   // n is final int here
 }
 
-// Wildcard _ — match but don't bind
+// Wildcard _ — match but don't bind (and `int _` = type test without binding)
 switch (point) {
   case (_, 0): print('on X axis');      // y is 0, x ignored
   case (0, _): print('on Y axis');      // x is 0, y ignored
@@ -111,11 +124,13 @@ switch (shape) {
     print('quadrilateral');
 }
 
-// With types
-switch (value) {
-  case int x || double x:    // matches either int or double
-    print('number: $x');     // x is num (common supertype)
+// With variables — every branch must bind the SAME names with the SAME types
+switch (pair) {
+  case (int x, _) || (_, int x):   // ✅ both branches bind `int x`
+    print('an int: $x');
 }
+// case int x || double x:        // ❌ error — x would be int in one branch, double in the other
+// case num x:                    // ✅ use the common supertype instead
 
 // In a list pattern
 switch (list) {
@@ -147,6 +162,7 @@ switch (user) {
   case User(age: var age) && User(name: var name) when age >= 18:
     print('Adult: $name');
 }
+// (Simpler as a single object pattern: case User(:var age, :var name) when age >= 18:)
 ```
 
 ---
@@ -215,19 +231,19 @@ switch (map) {
 
 ## Cast Pattern (`as`)
 
-Reinterpret the type of a matched value:
+A cast pattern **asserts** a type and **throws** if the value has a different type. It doesn't fall through to the next case. That makes it a tool for *destructuring* values you already trust, not for testing types:
 
 ```dart
-// In a record — one field needs a different type
-switch (response) {
-  case (int statusCode, var body as String):
-    print('$statusCode: ${body.toUpperCase()}');
-}
+// ✅ Destructuring data whose shape you know (irrefutable context)
+(Object, Object) row = ('Alice', 30);
+var (name as String, age as int) = row;   // throws TypeError if wrong
+print('$name is $age');
 
-// In a map — cast the value type
-switch (json) {
-  case {'users': var users as List<dynamic>}:
-    for (var user in users) { }
+// ⚠️ In a switch, a failed cast THROWS — it doesn't try the next case
+switch (row) {
+  case (String n, int a):                 // ✅ type test: falls through on mismatch
+    print('$n, $a');
+  // case (var n as String, var a as int): // ⚠️ would throw instead of falling through
 }
 ```
 
@@ -426,12 +442,12 @@ String httpStatus(int code) => switch (code) {
   _   => 'Unknown',
 };
 
-// Multi-line expression (use parentheses)
+// Map an enum to widgets (Flutter) — with Dart 3.10 dot shorthands
 Widget iconFor(AppRoute route) => switch (route) {
-  AppRoute.home     => const Icon(Icons.home),
-  AppRoute.search   => const Icon(Icons.search),
-  AppRoute.profile  => const Icon(Icons.person),
-  AppRoute.settings => const Icon(Icons.settings),
+  .home     => const Icon(Icons.home),
+  .search   => const Icon(Icons.search),
+  .profile  => const Icon(Icons.person),
+  .settings => const Icon(Icons.settings),
 };
 
 // Throwing in a switch expression
@@ -476,7 +492,19 @@ int cents(Coin c) => switch (c) {
   Coin.quarter => 25,
   // exhaustive — no default needed
 };
+
+// …and for bool, nullable types, and records of those
+String describe((bool, bool?) flags) => switch (flags) {
+  (true, true)   => 'both on',
+  (true, false)  => 'first only',
+  (true, null)   => 'first, second unknown',
+  (false, _)     => 'first off',
+};
 ```
+
+:::tip
+Prefer listing every case over adding `_ =>` / `default`. With a catch-all, the compiler can't tell you about a new subclass or enum value you forgot to handle.
+:::
 
 ---
 
@@ -528,17 +556,17 @@ class Div  extends Expr { final Expr l, r;       Div(this.l, this.r); }
 class Neg  extends Expr { final Expr e;          Neg(this.e); }
 
 num eval(Expr e) => switch (e) {
-  Lit(v: var v)           => v,
-  Add(l: var l, r: var r) => eval(l) + eval(r),
-  Sub(l: var l, r: var r) => eval(l) - eval(r),
-  Mul(l: var l, r: var r) => eval(l) * eval(r),
-  Div(l: var l, r: var r) => eval(l) / eval(r),
-  Neg(e: var e)           => -eval(e),
+  Lit(:var v)         => v,          // :var v is shorthand for v: var v
+  Add(:var l, :var r) => eval(l) + eval(r),
+  Sub(:var l, :var r) => eval(l) - eval(r),
+  Mul(:var l, :var r) => eval(l) * eval(r),
+  Div(:var l, :var r) => eval(l) / eval(r),
+  Neg(:var e)         => -eval(e),
 };
 
 // (3 + 4) * -2  →  -14
 var expr = Mul(Add(Lit(3), Lit(4)), Neg(Lit(2)));
-print(eval(expr)); // -14.0
+print(eval(expr)); // -14  (all ints, so the result stays an int)
 ```
 
 ### API response decoder
@@ -565,7 +593,7 @@ ApiResult<T> decodeResult<T>(Map<String, dynamic> json, T Function(Map) decoder)
 | Pattern | Syntax | What It Does |
 |---------|--------|--------------|
 | Literal | `42`, `'str'`, `true` | Exact value match |
-| Constant | `const Foo()` | Compile-time constant match |
+| Constant | `const Foo()`, `Color.red`, `.red` | Compile-time constant match (`.red` needs Dart 3.10+) |
 | Variable | `var x`, `int x`, `final x` | Bind to new variable |
 | Wildcard | `_` | Match anything, bind nothing |
 | Logical-or | `a \|\| b` | Match if either matches |
@@ -573,7 +601,7 @@ ApiResult<T> decodeResult<T>(Map<String, dynamic> json, T Function(Map) decoder)
 | Relational | `>= 0`, `< 100` | Numeric comparison |
 | Null-check | `pattern?` | Match non-null, strip `?` |
 | Null-assert | `pattern!` | Assert non-null (throws) |
-| Cast | `x as T` | Reinterpret type |
+| Cast | `p as T` | Assert type — throws on mismatch |
 | Object | `Foo(field: p)` | Destructure class instance |
 | Record | `(p1, name: p2)` | Destructure record |
 | List | `[p1, p2, ...rest]` | Destructure list |

@@ -136,8 +136,8 @@ print(map.keys.toList()); // [a, b, c]
 | `keys` | `Iterable<K>` | Keys in **sorted order** |
 | `values` | `Iterable<V>` | Values in sorted key order |
 | `entries` | `Iterable<MapEntry<K,V>>` | Entries in sorted key order |
-| `firstKey()` | `K` | Smallest key |
-| `lastKey()` | `K` | Largest key |
+| `firstKey()` | `K?` | Smallest key (or `null` if empty) |
+| `lastKey()` | `K?` | Largest key (or `null` if empty) |
 | `firstKeyAfter(K)` | `K?` | Smallest key **greater than** the given key |
 | `lastKeyBefore(K)` | `K?` | Largest key **less than** the given key |
 
@@ -153,18 +153,18 @@ All [Map\<K,V\>](./map) methods apply (`[]`, `[]=`, `remove`, `containsKey`, `fo
 
 ### SplayTreeMap-Specific Methods
 
-#### `firstKey()` → `K`
+#### `firstKey()` → `K?`
 
-Returns the **smallest** key. O(log n).
+Returns the **smallest** key, or `null` if empty. O(log n).
 
 ```dart
 var map = SplayTreeMap.of({'banana': 2, 'apple': 1, 'cherry': 3});
 print(map.firstKey()); // apple
 ```
 
-#### `lastKey()` → `K`
+#### `lastKey()` → `K?`
 
-Returns the **largest** key. O(log n).
+Returns the **largest** key, or `null` if empty. O(log n).
 
 ```dart
 print(map.lastKey()); // cherry
@@ -199,14 +199,12 @@ The combination of `firstKeyAfter` and `lastKeyBefore` enables powerful range qu
 import 'dart:collection';
 
 // Get all entries between two keys (inclusive)
-Map<K, V> rangeQuery<K extends Comparable, V>(
+Map<K, V> rangeQuery<K extends Comparable<K>, V>(
   SplayTreeMap<K, V> map,
   K from,
   K to,
 ) {
   final result = SplayTreeMap<K, V>();
-  var key = map.firstKey();
-  // Or start from 'from' using firstKeyAfter
   var current = map.containsKey(from) ? from : map.firstKeyAfter(from);
   while (current != null && current.compareTo(to) <= 0) {
     result[current] = map[current]!;
@@ -309,15 +307,10 @@ class Timeline {
 
   void addEvent(DateTime time, Event event) => _events[time] = event;
 
-  // Get events in a time range
+  // Get events in a time range (inclusive)
   Iterable<MapEntry<DateTime, Event>> range(DateTime from, DateTime to) {
     final result = <MapEntry<DateTime, Event>>[];
-    var key = _events.firstKeyAfter(from) ??
-        ((_events.isNotEmpty && _events.firstKey().compareTo(from) >= 0)
-            ? _events.firstKey()
-            : null);
-    if (_events.containsKey(from)) result.add(MapEntry(from, _events[from]!));
-    key = _events.firstKeyAfter(from);
+    var key = _events.containsKey(from) ? from : _events.firstKeyAfter(from);
     while (key != null && key.compareTo(to) <= 0) {
       result.add(MapEntry(key, _events[key]!));
       key = _events.firstKeyAfter(key);
@@ -347,9 +340,6 @@ class AutoComplete {
   List<String> suggest(String prefix) {
     final results = <String>[];
     var key = _words.containsKey(prefix) ? prefix : _words.firstKeyAfter(prefix);
-    // Also check prefix itself
-    if (_words.containsKey(prefix)) results.add(prefix);
-    key = _words.firstKeyAfter(prefix);
     while (key != null && key.startsWith(prefix)) {
       results.add(key);
       key = _words.firstKeyAfter(key);
@@ -384,17 +374,8 @@ class PriceTiers {
 
   String? tierFor(double price) {
     // Find the largest tier boundary <= price
-    if (_tiers.isEmpty) return null;
-    if (price < _tiers.firstKey()) return null;
-
-    var key = _tiers.lastKeyBefore(price) ??
-        (_tiers.firstKey() <= price ? _tiers.firstKey() : null);
-
-    // If exact match
     if (_tiers.containsKey(price)) return _tiers[price];
-
-    // Otherwise use lastKeyBefore
-    key = _tiers.lastKeyBefore(price + 0.001);
+    final key = _tiers.lastKeyBefore(price);
     return key != null ? _tiers[key] : null;
   }
 }

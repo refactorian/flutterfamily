@@ -123,8 +123,8 @@ print([].isEmpty);          // true
 print([1, 2].isNotEmpty);   // true
 ```
 
-### `firstOrNull` / `lastOrNull` / `singleOrNull` (Dart 3+)
-Null-safe extensions built into `dart:core`. Return `null` instead of throwing `StateError` when empty or when constraints aren't met.
+### `firstOrNull` / `lastOrNull` / `singleOrNull` / `nonNulls` (Dart 3+)
+Null-safe extensions built into `dart:core`. The `*OrNull` getters return `null` instead of throwing `StateError`, and `nonNulls` filters out `null` elements while narrowing the element type:
 
 ```dart
 var empty = <int>[];
@@ -134,6 +134,9 @@ print(empty.singleOrNull); // null
 
 var multi = [1, 2];
 print(multi.singleOrNull); // null (more than 1 element)
+
+Iterable<int?> withNulls = [1, null, 2, null, 3];
+print(withNulls.nonNulls.toList()); // [1, 2, 3] — List<int>
 ```
 
 ### `indexed` (Dart 3+)
@@ -528,16 +531,17 @@ print(activeNames); // [Alice, Carol]
 ### Example 2: Lazy File Line Processing
 
 ```dart
+import 'dart:convert';
 import 'dart:io';
 
-Iterable<String> readLines(String path) sync* {
-  final file = File(path);
-  // Yields lines one at a time — memory efficient for huge files
-  yield* file.readAsLinesSync();
-}
+// Stream lines one at a time (async*) — memory-efficient for huge files
+Stream<String> readLines(String path) => File(path)
+    .openRead()
+    .transform(utf8.decoder)
+    .transform(const LineSplitter());
 
-// Count lines matching a pattern — never loads all into memory at once
-var count = readLines('log.txt')
+// Count lines matching a pattern — never loads the entire file into memory
+Future<int> countErrors(String path) => readLines(path)
     .where((line) => line.contains('ERROR'))
     .length;
 ```

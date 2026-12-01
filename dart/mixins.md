@@ -33,6 +33,8 @@ class Server extends Machine  with Loggable, Configurable {}
 ## Declaring a Mixin
 
 ```dart
+import 'dart:convert';
+
 // Basic mixin — no superclass constraint
 mixin Loggable {
   // Mixins can have instance variables
@@ -147,15 +149,15 @@ mixin Running on Animal {
 
 // Apply the restricted mixins
 class Fish extends Animal with Swimming {
-  Fish(String name) : super(name);
+  Fish(super.name);
 }
 
 class Duck extends Animal with Swimming, Flying, Running {
-  Duck(String name) : super(name) { wingSpan = 60; swimSpeed = 3; runSpeed = 4; }
+  Duck(super.name) { wingSpan = 60; swimSpeed = 3; runSpeed = 4; }
 }
 
 class Horse extends Animal with Running {
-  Horse(String name) : super(name) { runSpeed = 70; }
+  Horse(super.name) { runSpeed = 70; }
 }
 
 var duck = Duck('Donald');
@@ -347,6 +349,8 @@ article.addTag('programming');
 print(article.tags); // {dart, programming}
 ```
 
+A `mixin class` can't have an `on` clause and can't declare generative constructors (unless it's a factory or empty default). You can combine `abstract`, `base`, and `mixin` — for example `abstract mixin class` or `base mixin`. Since Dart 3.13, empty class and mixin bodies can end with `;` instead of `{}` (e.g., `class Robot extends Machine with Loggable, Serializable;`).
+
 ---
 
 ## Mixins for Cross-Cutting Concerns
@@ -382,6 +386,7 @@ mixin Trackable<T> {
   bool _isDirty = false;
 
   bool get isDirty => _isDirty;
+  T? get original => _original;
 
   void markClean(T currentValue) {
     _original = currentValue;

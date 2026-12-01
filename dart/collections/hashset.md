@@ -283,7 +283,7 @@ var hs = HashSet.of([3, 1, 4, 1, 5, 9, 2, 6]);
 for (var n in hs) print(n); // ❌ order is undefined and may change
 
 // ✅ Sort if you need order
-hs.toList()..sort()..forEach(print);
+(hs.toList()..sort()).forEach(print);
 ```
 
 ### ❌ Missing `hashCode` override when using custom objects
@@ -307,8 +307,9 @@ class TagFixed {
 ### ❌ Using `{}` expecting a HashSet
 
 ```dart
-var s = {'a', 'b', 'c'}; // This is a LinkedHashSet, not HashSet
 import 'dart:collection';
+
+var s = {'a', 'b', 'c'}; // This is a LinkedHashSet, not HashSet
 var hs = HashSet.of(['a', 'b', 'c']); // ✅ explicit HashSet
 ```
 

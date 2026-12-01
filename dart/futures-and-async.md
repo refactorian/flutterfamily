@@ -101,10 +101,14 @@ Future<String> fetchUserName(int id) async {
   return json['name'] as String;  // automatically wrapped in Future<String>
 }
 
-// void async — fire-and-forget (be careful)
+// Return Future<void> (not void) so callers CAN await it and catch errors
 Future<void> logEvent(String event) async {
   await analytics.record(event);
 }
+
+// Deliberately not awaiting? Say so with unawaited() from dart:async —
+// the unawaited_futures / discarded_futures lints flag silent drops.
+unawaited(logEvent('app_open'));
 
 // async in main
 Future<void> main() async {
@@ -126,6 +130,9 @@ Future<String> fetchUserName(int id) {
 ## Error Handling
 
 ```dart
+import 'dart:async'; // TimeoutException
+import 'dart:io';    // SocketException
+
 // try/catch with await — exactly like synchronous code
 Future<void> loadData() async {
   try {
@@ -191,15 +198,25 @@ Future<void> parallelTyped() async {
   // user is User, posts is List<Post>, friends is List<User> — no cast needed
 }
 
-// ── eagerError — control failure behaviour ────────────────────────────
-// Default (eagerError: true): fail fast — reject as soon as any Future fails
+// ── Failure behaviour ─────────────────────────────────────────────────
+// Future.wait fails with the FIRST error. By default (eagerError: false)
+// it still waits for every future to finish before failing.
 await Future.wait([f1, f2, f3]);
 
-// eagerError: false — wait for ALL, then collect results and errors
-var results = await Future.wait(
-  [fetchA(), fetchB(), fetchC()],
-  eagerError: false,
-);
+// eagerError: true — fail as soon as any future fails
+await Future.wait([fetchA(), fetchB(), fetchC()], eagerError: true);
+
+// Need the successful results even when some fail? Use .wait (Dart 3) on a
+// list or record of futures. It throws ParallelWaitError, which carries
+// both the values (null where a future failed) and the errors.
+try {
+  var (a, b) = await (fetchA(), fetchB()).wait;
+} on ParallelWaitError catch (e) {
+  print('values: ${e.values}, errors: ${e.errors}');
+}
+
+// .wait on an Iterable<Future<T>> gives a typed List<T>
+List<User> users = await [fetchUser(1), fetchUser(2)].wait;
 
 // ── Future.any — race: take the first to complete ─────────────────────
 var fastest = await Future.any([
@@ -245,7 +262,7 @@ try {
   print(e.message);
 }
 
-// Retry with exponential backoff
+// Retry with exponential backoff (package:retry offers a full-featured version)
 Future<T> withRetry<T>(
   Future<T> Function() task, {
   int maxAttempts = 3,
@@ -265,7 +282,7 @@ Future<T> withRetry<T>(
 }
 
 // Usage
-var data = await withRetry(() => fetchData(), maxAttempts: 3);
+var data = await withRetry(fetchData, maxAttempts: 3);
 ```
 
 ---
@@ -284,12 +301,12 @@ Stream<int> countTo(int n) async* {
 }
 
 // From existing data
-Stream.fromIterable([1, 2, 3, 4, 5])
-Stream.fromFuture(fetchData())
-Stream.value(42)
-Stream.error(Exception('oops'))
-Stream.periodic(const Duration(seconds: 1), (i) => i)  // tick every second
-Stream.empty<int>()
+var s1 = Stream.fromIterable([1, 2, 3, 4, 5]);
+var s2 = Stream.fromFuture(fetchData());
+var s3 = Stream.value(42);
+var s4 = Stream<int>.error(Exception('oops'));
+var s5 = Stream.periodic(const Duration(seconds: 1), (i) => i);  // tick every second
+var s6 = Stream<int>.empty();
 
 // ── Consuming streams ─────────────────────────────────────────────────
 
@@ -315,10 +332,12 @@ await sub.cancel();
 
 ```dart
 // ── Single-subscription (default) ─────────────────────────────────────
-// Only ONE listener at a time. Pauses source when not listening.
-var single = Stream.fromIterable([1, 2, 3]);
+// Only ONE listener, ever. Buffers/pauses the source until it's listened to.
+var single = StreamController<int>().stream;
 single.listen(print);
-// single.listen(print);  // ❌ StateError: already has a subscriber
+// single.listen(print);  // ❌ Bad state: Stream has already been listened to.
+// (Exception: Stream.fromIterable can be listened to repeatedly — each
+//  listener replays the iterable.)
 
 // ── Broadcast stream ───────────────────────────────────────────────────
 // Multiple listeners. No pause support. Late subscribers miss past events.
@@ -332,6 +351,9 @@ controller.add(2);   // both listeners receive 2
 
 // Convert single to broadcast
 var broadcast = singleStream.asBroadcastStream();
+
+// Built-in de-duplication of consecutive equal events
+var changes = Stream.fromIterable([1, 1, 2, 2, 3]).distinct(); // 1, 2, 3
 
 // ── When to use which ─────────────────────────────────────────────────
 // Single-subscription: file I/O, HTTP response body, one-time data source
@@ -394,35 +416,46 @@ numbers
 Reusable stream transformations:
 
 ```dart
-// Custom StreamTransformer
-StreamTransformer<T, T> deduplicate<T>() =>
+import 'dart:async';
+
+// Simple transformer — drop nulls and narrow the type
+StreamTransformer<T?, T> whereNotNull<T extends Object>() =>
     StreamTransformer.fromHandlers(
       handleData: (data, sink) {
-        // Could track last value and only emit if changed
-        sink.add(data);
+        if (data != null) sink.add(data);
       },
     );
 
-// Debounce transformer
+// Debounce transformer — emit only after `duration` of silence
+// (state lives in the closure, so use one transformer per stream)
 StreamTransformer<T, T> debounce<T>(Duration duration) {
   Timer? timer;
+  late T latest;
   return StreamTransformer.fromHandlers(
     handleData: (data, sink) {
+      latest = data;
       timer?.cancel();
       timer = Timer(duration, () => sink.add(data));
     },
     handleDone: (sink) {
-      timer?.cancel();
+      if (timer?.isActive ?? false) {
+        timer!.cancel();
+        sink.add(latest); // flush the last pending value instead of dropping it
+      }
       sink.close();
     },
   );
 }
 
 // Usage
-textField.onChanged
+searchQueries
     .transform(debounce(const Duration(milliseconds: 300)))
     .listen(searchApi);
 ```
+
+:::tip
+For production code, [`package:stream_transform`](https://pub.dev/packages/stream_transform) provides tested `debounce`, `throttle`, `switchMap`, `combineLatest`, and more as extension methods.
+:::
 
 ---
 
@@ -455,8 +488,9 @@ class EventBus {
   static void fire(AppEvent event) => _controller.add(event);
 
   // Subscribe to a specific event type
+  // (Stream has no whereType — filter, then cast)
   static Stream<T> on<T extends AppEvent>() =>
-      events.whereType<T>();
+      events.where((e) => e is T).cast<T>();
 }
 
 // Usage
@@ -507,9 +541,9 @@ class LazyService {
 }
 
 var service = LazyService();
-service.init(); // start — don't await
+unawaited(service.init()); // start — deliberately not awaited
 // ... later from multiple places ...
-await service.ready; // blocks until init() completes
+await service.ready; // waits until init() completes
 ```
 
 ---
@@ -560,6 +594,7 @@ Dart is single-threaded per Isolate, but you can spawn more:
 import 'dart:isolate';
 
 // ── Simple: Isolate.run (Dart 2.19+) ─────────────────────────────────
+// Runs the closure on a new isolate and returns its result.
 Future<List<int>> primesUpTo(int limit) =>
     Isolate.run(() {
       final primes = <int>[];
@@ -571,13 +606,18 @@ Future<List<int>> primesUpTo(int limit) =>
       }
       return primes;
     });
+```
 
-// In Flutter: use compute() from package:flutter/foundation.dart
+In Flutter, `compute()` from `package:flutter/foundation.dart` does the same job, and it also works on the web, where it runs the callback on the main thread:
+
+```dart
 import 'package:flutter/foundation.dart';
 
 Future<Uint8List> encodeImageBackground(Uint8List raw) =>
-    compute(encodeJpeg, raw); // top-level or static function required
+    compute(encodeJpeg, raw);
 ```
+
+The callback passed to `Isolate.run`/`compute` can be a closure, but everything it captures (and its result) is copied between isolates. Capturing a `BuildContext`, a socket, or an open `File` handle fails at runtime. For long-lived workers with two-way messaging, see [Advanced Features → Isolates](./advanced-features.md).
 
 ---
 
@@ -623,7 +663,7 @@ class SearchBar {
 | Async function | `Future<T> fn() async { }` | Returns Future |
 | Wait for value | `await future` | Pauses current function |
 | Parallel wait | `await Future.wait([...])` | All run together |
-| Typed parallel | `await (fA, fB).wait` | Dart 3, fully typed |
+| Typed parallel | `await (fA, fB).wait` | Dart 3, fully typed; `ParallelWaitError` on failure |
 | Race | `await Future.any([...])` | First wins |
 | Timeout | `future.timeout(duration)` | Fail if too slow |
 | Async sequence | `Stream<T>` | Zero or more values over time |
@@ -632,6 +672,7 @@ class SearchBar {
 | Create stream | `Stream<T> fn() async* { yield v; }` | Generator |
 | Push stream | `StreamController<T>` | Manual control |
 | Manual Future | `Completer<T>` | Resolve programmatically |
-| True parallelism | `Isolate.run(() => ...)` | Separate thread |
+| Fire and forget | `unawaited(future)` | Explicitly not awaited |
+| True parallelism | `Isolate.run(() => ...)` | Separate isolate (own memory, runs in parallel) |
 | Timer | `Timer(duration, callback)` | Delayed / periodic |
 | Microtask | `scheduleMicrotask(fn)` | Before next event |

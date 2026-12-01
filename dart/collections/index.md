@@ -148,7 +148,7 @@ Set<int>     ids   = {1, 2, 3};
 Map<String, int> scores = {'Alice': 95};
 ```
 
-Includes: `List`, `Set`, `Map`, `Iterable`, `Iterator`
+Includes: `List`, `Set`, `Map`, `Iterable`, `Iterator` (plus Dart 3 `firstOrNull`, `lastOrNull`, `singleOrNull`, `nonNulls`, and `indexed` extensions)
 
 ### `dart:collection`
 
@@ -173,14 +173,14 @@ Extends the standard library with powerful utilities.
 ```yaml
 # pubspec.yaml
 dependencies:
-  collection: ^1.18.0
+  collection: ^1.19.1
 ```
 
 ```dart
 import 'package:collection/collection.dart';
 
 // Equality helpers
-final eq = ListEquality();
+const eq = ListEquality<int>();
 eq.equals([1, 2, 3], [1, 2, 3]); // true
 
 // groupBy
@@ -280,11 +280,13 @@ var map = {'key': 'value'};
 Map<String, int> ages = {'Alice': 30, 'Bob': 25};
 var emptyMap = <String, int>{};
 
-// Collection if / for / spread
+// Collection if / for / spread / null-aware elements (3.8+)
+String? optionalItem;
 var extended = [
   ...list,
   if (true) 4,
   for (var i = 5; i <= 6; i++) i,
+  ?optionalItem, // omitted if null (Dart 3.8+)
 ];
 // [1, 2, 3, 4, 5, 6]
 ```

@@ -139,12 +139,12 @@ T min<T extends Comparable<T>>(T a, T b) =>
 T clamp<T extends Comparable<T>>(T value, T lo, T hi) =>
     max(lo, min(hi, value));
 
-print(max(3, 7));               // 7
+print(max(3, 7));               // 7 (inferred as num, which implements Comparable<num>)
 print(max('apple', 'mango'));   // mango
 print(clamp(15, 0, 10));        // 10
 
-// Multiple constraints via abstract class
-abstract class Entity {
+// Pure interface constraint
+abstract interface class Entity {
   int get id;
   String get name;
 }
@@ -176,10 +176,10 @@ print(users.findById(1)?.name); // Alice
 
 // Numeric constraint
 num sumList<T extends num>(List<T> list) =>
-    list.fold(0 as T, (a, b) => (a + b) as T);
+    list.fold<num>(0, (a, b) => a + b);
 
 print(sumList([1, 2, 3]));        // 6    (int)
-print(sumList([1.5, 2.5, 3.0])); // 7.0  (double)
+print(sumList([1.5, 2.5, 3.0]));  // 7.0  (double)
 ```
 
 ---
@@ -240,7 +240,7 @@ class Optional<T extends Object> {
 
   T get value {
     if (_value == null) throw StateError('Optional is empty');
-    return _value!;
+    return _value; // private final field promotes in Dart 3.2+
   }
 
   T orElse(T defaultValue) => _value ?? defaultValue;
@@ -248,10 +248,10 @@ class Optional<T extends Object> {
   void orElseThrow(Exception e) { if (_value == null) throw e; }
 
   Optional<R> map<R extends Object>(R Function(T) transform) =>
-      _value == null ? Optional.empty() : Optional.of(transform(_value!));
+      _value == null ? Optional.empty() : Optional.of(transform(_value));
 
   Optional<T> filter(bool Function(T) predicate) =>
-      _value != null && predicate(_value!) ? this : Optional.empty();
+      _value != null && predicate(_value) ? this : Optional.empty();
 
   @override
   String toString() => _value == null ? 'Optional.empty()' : 'Optional($_value)';
@@ -272,38 +272,47 @@ nobody.map((u) => u.name).orElse('Unknown'); // Unknown
 Understanding how generic types relate to each other:
 
 ```dart
-// Dart generics are INVARIANT by default
-// List<Dog> is NOT a List<Animal>, even though Dog extends Animal
 class Animal {}
 class Dog extends Animal {}
+class Cat extends Animal {}
 
-List<Dog>    dogs    = [Dog(), Dog()];
-List<Animal> animals = dogs;  // ❌ compile error — invariant!
+// Dart class generics are COVARIANT: List<Dog> IS a subtype of List<Animal>
+List<Dog> dogs = [Dog(), Dog()];
+List<Animal> animals = dogs; // ✅ compiles!
 
-// Why? Because this would be unsafe:
-// animals.add(Cat());  // would corrupt the List<Dog>
+// ⚠️ Runtime hazard: adding a Cat to a List<Dog> throws TypeError at runtime
+// animals.add(Cat());       // 💥 TypeError: type 'Cat' is not a subtype of 'Dog'
 
-// The safe way: create a new list
-List<Animal> safe = List<Animal>.from(dogs); // ✅ new list
+// ✅ If you need a list that can hold any Animal, copy it into a new List<Animal>
+List<Animal> safe = List<Animal>.of(dogs);
+safe.add(Cat());             // ✅ safe — it's genuinely a List<Animal>
 
-// The covariant keyword — opt-in to covariance (use with care)
-class Cage<covariant T extends Animal> {
-  T resident;
-  Cage(this.resident);
-}
-
-Cage<Dog>    dogCage    = Cage(Dog());
-Cage<Animal> animalCage = dogCage;   // ✅ — covariant allows this
-
-// covariant on method parameters
+// The covariant keyword — relaxes parameter checks in subclass overrides
+// (It applies to method parameters or mutable fields, NOT class type arguments)
 class AnimalShelter {
-  void accept(covariant Dog animal) { }  // only accepts Dog or subclass
+  void accept(Animal animal) {}
 }
 
-// Function types are covariant in return type, contravariant in params:
-// A function that returns Dog can be used where Animal return is expected
+class DogShelter extends AnimalShelter {
+  @override
+  void accept(covariant Dog animal) {} // narrows parameter to Dog
+}
+
+// Function types are covariant in return types, contravariant in parameters:
+// • A function returning Dog works where an Animal return is expected
 Animal Function() makeDog = () => Dog(); // ✅ Dog is an Animal
+
+// • A function accepting Animal works where a Dog parameter is expected
+void Function(Dog) handleDog = (Animal a) {}; // ✅ handles any Animal, so Dog is safe
 ```
+
+:::tip Dart 3.13+: primary constructors with generics
+Generic classes work with primary constructors too:
+
+```dart
+class const Pair<A, B>(final A first, final B second);
+```
+:::
 
 ---
 
@@ -311,7 +320,7 @@ Animal Function() makeDog = () => Dog(); // ✅ Dog is an Animal
 
 ```dart
 // Constraint: must be JSON-serializable
-abstract class JsonSerializable {
+abstract interface class JsonSerializable {
   Map<String, dynamic> toJson();
 }
 
@@ -324,6 +333,7 @@ class JsonCache<T extends JsonSerializable> {
   }
 
   T? get(String key) => _cache[key];
+  void _persist(String key, Map<String, dynamic> json) {} // e.g. write to disk
 }
 
 // Constraint: must be Comparable AND have a name
@@ -344,15 +354,15 @@ Dart is smart about inferring type parameters:
 
 ```dart
 // Inferred from argument
-var list = <int>[];             // explicit
-var list = [1, 2, 3];          // inferred: List<int>
+var emptyInts = <int>[];       // explicit
+var nums      = [1, 2, 3];     // inferred: List<int>
 
-Box(42)                         // inferred: Box<int>
-Box('hello')                    // inferred: Box<String>
+Box(42);                       // inferred: Box<int>
+Box('hello');                  // inferred: Box<String>
 
 // Inferred from context
 List<String> names = [];        // empty but typed
-final items = <Widget>[];       // explicit — needed when starting empty
+final items = <String>[];       // explicit — needed when starting empty
 
 // Bidirectional inference
 var result = first([1, 2, 3]);  // inferred: first<int>([1,2,3]) → int
@@ -366,6 +376,8 @@ var empty = <Map<String, List<int>>>[];  // Dart needs help here
 ## Generic typedefs
 
 ```dart
+import 'dart:convert';
+
 // Type alias for complex generic types
 typedef JsonMap = Map<String, dynamic>;
 typedef Predicate<T> = bool Function(T value);
@@ -377,7 +389,7 @@ typedef Reducer<T> = T Function(T accumulator, T current);
 Predicate<int>    isPositive = (n) => n > 0;
 Transformer<String, int> toInt = int.parse;
 AsyncTransformer<String, User> parseUser =
-    (json) async => User.fromJson(jsonDecode(json));
+    (json) async => User.fromJson(jsonDecode(json) as JsonMap);
 Reducer<int> sum = (a, b) => a + b;
 
 // Generic typedef
@@ -393,8 +405,8 @@ typedef Either<L, R> = ({L? left, R? right});
 |---------|--------|---------|
 | Generic class | `class Box<T>` | Type-safe reusable class |
 | Generic method | `T fn<T>(T value)` | Type-safe reusable function |
-| Bounded | `<T extends Comparable<T>>` | Constrain what T can be |
+| Bounded | `<T extends Comparable<T>>` | Constrain what `T` can be |
 | Multiple params | `class Pair<A, B>` | Multiple independent types |
-| Covariant | `covariant T` | Opt-in to subtype flexibility |
+| Covariant override | `covariant T param` | Narrow parameter type in subclass |
 | Inference | `Box(42)` = `Box<int>` | Compiler deduces the type |
 | typedef | `typedef Fn<T> = T Function(T)` | Name a complex type |

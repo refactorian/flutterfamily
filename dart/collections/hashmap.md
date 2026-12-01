@@ -204,14 +204,13 @@ print(map[[1, 2, 3]]); // one-two-three (different list object, same values!)
 
 ### Example: Record Keys
 
+In Dart 3+, **Records implement structural `==` and `hashCode` automatically** — so you don't even need custom equality functions for record keys:
+
 ```dart
 import 'dart:collection';
 
-// (row, col) coordinate lookup
-var grid = HashMap<(int, int), String>(
-  equals: (a, b) => a.$1 == b.$1 && a.$2 == b.$2,
-  hashCode: (k) => Object.hash(k.$1, k.$2),
-);
+// (row, col) coordinate lookup — works out of the box with value equality
+var grid = HashMap<(int, int), String>();
 
 grid[(0, 0)] = 'origin';
 grid[(1, 2)] = 'somewhere';
@@ -257,14 +256,6 @@ class Memoized<K, V> {
 
   V call(K key) => _cache.putIfAbsent(key, () => _fn(key));
 }
-
-// Memoized Fibonacci
-final fib = Memoized<int, BigInt>((n) {
-  if (n <= 1) return BigInt.from(n);
-  // NOTE: this won't work recursively without self-reference
-  // See the real recursive example below
-  return BigInt.zero;
-});
 
 // Recursive memoized Fibonacci
 final HashMap<int, BigInt> _fibCache = HashMap();
@@ -357,22 +348,25 @@ map['c'] = 3;
 for (var key in map.keys) print(key); // may print b, a, c or any other order
 
 // ✅ Sort explicitly if you need order
-map.keys.toList()..sort()..forEach(print); // a, b, c
+(map.keys.toList()..sort()).forEach(print); // a, b, c
 ```
 
 ### ❌ Using mutable objects as keys without custom equality
 
 ```dart
-// ❌ List uses identity for hashCode by default
-var map = HashMap<List<int>, String>();
-var key = [1, 2, 3];
-map[key] = 'value';
-print(map[[1, 2, 3]]); // null — different list object!
+import 'dart:collection';
+import 'package:collection/collection.dart';
 
-// ✅ Use custom hashCode + equals
-var map = HashMap<List<int>, String>(
-  equals: (a, b) => const ListEquality().equals(a, b),
-  hashCode: (k) => const ListEquality().hash(k),
+// ❌ List uses identity for hashCode by default
+var identityMap = HashMap<List<int>, String>();
+var key = [1, 2, 3];
+identityMap[key] = 'value';
+print(identityMap[[1, 2, 3]]); // null — different list object!
+
+// ✅ Use custom hashCode + equals (or immutable record keys)
+var valueMap = HashMap<List<int>, String>(
+  equals: const ListEquality<int>().equals,
+  hashCode: const ListEquality<int>().hash,
 );
 ```
 

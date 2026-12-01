@@ -4,6 +4,8 @@ title: Functions
 description: Named, anonymous, arrow, optional/named params, closures, generators, and first-class functions in Dart.
 ---
 
+Functions are first-class objects in Dart: you can store them in variables, pass them around, and return them. Dart supports positional, optional, and named parameters, concise arrow syntax, closures, generators, and — with records — multiple return values.
+
 ---
 
 ## Basic Functions
@@ -35,7 +37,7 @@ When the body is a single expression, use `=>`:
 int add(int a, int b) => a + b;
 void greet(String name) => print('Hello, $name!');
 bool isEven(int n) => n % 2 == 0;
-String shout(String s) => s.toUpperCase() + '!';
+String shout(String s) => '${s.toUpperCase()}!';
 
 // Works great with lambdas too
 var square = (int x) => x * x;
@@ -84,7 +86,7 @@ void createUser({
 // Call with names (order doesn't matter!)
 createUser(name: 'Alice');
 createUser(name: 'Bob', age: 25);
-createUser(name: 'Carol', age: 30, email: 'carol@example.com');
+createUser(age: 30, email: 'carol@example.com', name: 'Carol');
 
 // This is how Flutter works!
 Container(
@@ -92,8 +94,24 @@ Container(
   height: 100,
   color: Colors.blue,
   child: Text('Hi'),
-)
+);
 ```
+
+:::tip Mixing positional and named arguments
+Named arguments can appear anywhere in the argument list (Dart 2.17+), which keeps calls readable when the last positional argument is a long closure:
+
+```dart
+void repeat(int times, void Function(int) action, {String label = ''}) {
+  for (var i = 0; i < times; i++) action(i);
+}
+
+repeat(3, label: 'demo', (i) {
+  print('iteration $i');
+});
+```
+
+A function can have optional positional **or** named parameters, but not both.
+:::
 
 ---
 
@@ -111,6 +129,15 @@ void connect({
 
 connect();                          // http://localhost:8080
 connect(port: 443, secure: true);   // https://localhost:443
+```
+
+Default values must be **compile-time constants**. For a computed default, make the parameter nullable and fall back inside the body:
+
+```dart
+void schedule({DateTime? at}) {
+  final when = at ?? DateTime.now(); // DateTime.now() isn't const
+  print('Scheduled for $when');
+}
 ```
 
 ---
@@ -133,8 +160,8 @@ void applyTwice(int Function(int) fn, int value) {
 }
 applyTwice((x) => x * 2, 3);  // 12  (3 * 2 = 6, 6 * 2 = 12)
 
-// Return a function
-Function makeAdder(int n) => (int x) => x + n;
+// Return a function — give it a precise type, not just `Function`
+int Function(int) makeAdder(int n) => (x) => x + n;
 var add5 = makeAdder(5);
 print(add5(3));  // 8
 print(add5(10)); // 15
@@ -188,12 +215,9 @@ A closure is a function that captures variables from its enclosing scope:
 
 ```dart
 // Counter closure
-Function makeCounter() {
-  int count = 0;  // captured in closure
-  return () {
-    count++;
-    return count;
-  };
+int Function() makeCounter() {
+  var count = 0;  // captured in closure
+  return () => ++count;
 }
 
 var counter = makeCounter();
@@ -204,15 +228,21 @@ print(counter()); // 3
 var counter2 = makeCounter(); // independent counter
 print(counter2()); // 1
 
-// Closures capture the variable itself (not a copy)
+// Closures capture the VARIABLE, not a snapshot of its value
+var message = 'before';
+void show() => print(message);
+message = 'after';
+show(); // after
+
+// A `for (var i ...)` loop creates a fresh `i` for every iteration,
+// so each closure sees its own value (unlike JavaScript's `var`)
 var callbacks = <void Function()>[];
 for (var i = 0; i < 3; i++) {
-  var captured = i;  // capture current value
-  callbacks.add(() => print(captured));
+  callbacks.add(() => print(i));
 }
-callbacks[0](); // 0
-callbacks[1](); // 1
-callbacks[2](); // 2
+for (final cb in callbacks) {
+  cb(); // 0, 1, 2
+}
 ```
 
 ---
@@ -269,7 +299,7 @@ String Function(String) makeUpperCaser() => (s) => s.toUpperCase();
 
 // Nullable function type
 void Function()? onPressed;
-onPressed?.call();  // safe call
+onPressed?.call();  // safe call — `?.call()` is the idiom for nullable functions
 
 // typedef for readability
 typedef Predicate<T> = bool Function(T value);
@@ -279,6 +309,63 @@ typedef VoidCallback = void Function();
 Predicate<int> isPositive = (n) => n > 0;
 VoidCallback doNothing = () {};
 ```
+
+---
+
+## Tear-offs
+
+A **tear-off** is a reference to an existing function, method, or constructor, used without calling it. It's shorter than wrapping the call in a lambda — and the `unnecessary_lambdas` lint suggests it:
+
+```dart
+class Item {
+  final String name;
+  Item(this.name);
+  Item.named(this.name);
+}
+
+void main() {
+  var words = ['a', 'bb', 'ccc'];
+
+  words.forEach(print);                 // same as words.forEach((w) => print(w))
+
+  var trim = '  hi  '.trim;             // instance method tear-off
+  print(trim());                        // 'hi'
+
+  var items = words.map(Item.new);      // unnamed constructor tear-off (Dart 2.15+)
+  var named = words.map(Item.named);    // named constructor tear-off
+  var parse = ['1', '2'].map(int.parse); // static method tear-off
+
+  // Generic functions can be instantiated by context
+  T identity<T>(T x) => x;
+  int Function(int) intId = identity;   // instantiated as identity<int>
+}
+```
+
+---
+
+## Returning Multiple Values (Records)
+
+Since Dart 3 you don't need a wrapper class or a `List` to return several values — return a **record** and destructure it at the call site:
+
+```dart
+(int min, int max) bounds(List<int> values) {
+  var sorted = [...values]..sort();
+  return (sorted.first, sorted.last);
+}
+
+({double average, int count}) stats(List<int> values) =>
+    (average: values.reduce((a, b) => a + b) / values.length, count: values.length);
+
+void main() {
+  var (lo, hi) = bounds([5, 2, 9]);          // positional destructuring
+  print('$lo..$hi');                          // 2..9
+
+  var (:average, :count) = stats([1, 2, 3]);  // named destructuring
+  print('$count values, avg $average');       // 3 values, avg 2.0
+}
+```
+
+See [Records](./records.md) for the full story.
 
 ---
 
@@ -358,6 +445,10 @@ await for (var n in countDown(5)) {
 }
 ```
 
+:::info Dart 3.10
+Generator return types are inferred more precisely: a local `f() sync* { yield 1; return; }` is now inferred as `Iterable<int>` instead of `Iterable<int?>`. A bare `return;` ends the sequence — it never adds a `null`.
+:::
+
 ---
 
 ## `main()` Function
@@ -388,6 +479,23 @@ Future<void> main() async {
 
 ---
 
+## Parameters Can't Be `final` (Dart 3.13+)
+
+Older code sometimes marked parameters `final` to prevent reassignment. Since Dart 3.13, `final` and `var` on ordinary parameters are a **compile error**, because those keywords now declare fields in [primary constructors](./constructors.md#primary-constructors-dart-313). Remove the keyword; if you want to forbid reassigning parameters, enable the `parameter_assignments` lint instead.
+
+```dart
+// ❌ Dart 3.13+: error
+// void save(final String path) { ... }
+
+// ✅
+void save(String path) {
+  // path = 'other'; // flagged by the parameter_assignments lint
+  print('Saving to $path');
+}
+```
+
+---
+
 ## Summary
 
 | Feature | Syntax |
@@ -398,5 +506,8 @@ Future<void> main() async {
 | Optional positional | `void fn(String a, [int b = 0])` |
 | Anonymous | `(params) => expr` or `(params) { ... }` |
 | Function type | `ReturnType Function(ParamTypes)` |
+| Tear-off | `list.forEach(print)`, `map(Item.new)` |
+| Multiple returns | `(int, String) fn() => (1, 'a');` |
 | Sync generator | `Iterable<T> fn() sync* { yield value; }` |
 | Async generator | `Stream<T> fn() async* { yield value; }` |
+| Unused parameter | `(_, value) => ...` (wildcard, Dart 3.7+) |

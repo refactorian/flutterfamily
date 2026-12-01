@@ -27,13 +27,14 @@ description: Complete guide to Dart's LinkedHashMap<K,V> — the default Map imp
 ## Key Insight: Default Map
 
 ```dart
+import 'dart:collection';
+
 // These are all LinkedHashMaps:
 var map1 = {'a': 1, 'b': 2, 'c': 3};
 var map2 = Map<String, int>();
 var map3 = <String, int>{};
 
 // Verify:
-import 'dart:collection';
 print(map1 is LinkedHashMap); // true
 ```
 
@@ -199,13 +200,9 @@ import 'dart:collection';
 
 class LRUCache<K, V> {
   final int capacity;
-  final LinkedHashMap<K, V> _map;
+  final LinkedHashMap<K, V> _map = LinkedHashMap();
 
-  LRUCache(this.capacity)
-      : _map = LinkedHashMap(
-          equals: (a, b) => a == b,
-          hashCode: (k) => k.hashCode,
-        );
+  LRUCache(this.capacity);
 
   V? get(K key) {
     if (!_map.containsKey(key)) return null;
@@ -234,8 +231,8 @@ void main() {
   cache.get(1);          // access 1 → moves to MRU end
   cache.put(4, 'four'); // evicts 2 (LRU)
   print(cache.get(2));  // null (evicted)
-  print(cache.get(1));  // one
-  print(cache);         // {3: three, 1: one, 4: four}
+  print(cache.get(1));  // one (also moves 1 to the MRU end)
+  print(cache);         // {3: three, 4: four, 1: one}
 }
 ```
 
@@ -347,12 +344,12 @@ class _TabScreenState extends State<TabScreen> {
 import 'dart:collection';
 
 // ❌ HashMap does NOT preserve order
-var map = HashMap.of({'b': 2, 'a': 1, 'c': 3});
-map.keys.toList(); // order unpredictable!
+var hashMap = HashMap.of({'b': 2, 'a': 1, 'c': 3});
+hashMap.keys.toList(); // order unpredictable!
 
 // ✅ LinkedHashMap preserves order
-var map = LinkedHashMap.of({'b': 2, 'a': 1, 'c': 3});
-map.keys.toList(); // [b, a, c]
+var linkedMap = LinkedHashMap.of({'b': 2, 'a': 1, 'c': 3});
+linkedMap.keys.toList(); // [b, a, c]
 ```
 
 ### ❌ Thinking update changes position

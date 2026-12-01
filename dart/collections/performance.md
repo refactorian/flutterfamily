@@ -16,12 +16,12 @@ This document provides a comprehensive Big-O reference for time and space comple
 |---|---|---|---|---|---|---|---|---|
 | **`List` (Growable)** | O(1) | O(n) | O(n) | O(1)* | O(n) | O(n) | O(1) | O(n) |
 | **`List` (Fixed)** | O(1) | O(n) | N/A | N/A | N/A | N/A | N/A | N/A |
-| **`Set` (`LinkedHashSet`)** | N/A | O(1)* | N/A | O(1)* | N/A | N/A | O(1)* | O(1)* |
-| **`HashSet`** | N/A | O(1)* | N/A | O(1)* | N/A | N/A | O(1)* | O(1)* |
-| **`SplayTreeSet`** | N/A | O(log n)* | N/A | O(log n)* | N/A | N/A | O(log n)* | O(log n)* |
-| **`Map` (`LinkedHashMap`)**| N/A | O(1)* (by key) | N/A | O(1)* | N/A | N/A | O(1)* | O(1)* |
-| **`HashMap`** | N/A | O(1)* (by key) | N/A | O(1)* | N/A | N/A | O(1)* | O(1)* |
-| **`SplayTreeMap`** | N/A | O(log n)* (key)| N/A | O(log n)* | N/A | N/A | O(log n)* | O(log n)* |
+| **`Set` (`LinkedHashSet`)** | N/A | O(1)* | N/A | O(1)* (insert) | N/A | N/A | N/A | O(1)* (remove by val) |
+| **`HashSet`** | N/A | O(1)* | N/A | O(1)* (insert) | N/A | N/A | N/A | O(1)* (remove by val) |
+| **`SplayTreeSet`** | N/A | O(log n)* | N/A | O(log n)* (insert) | N/A | N/A | N/A | O(log n)* (remove by val) |
+| **`Map` (`LinkedHashMap`)**| N/A | O(1)* (by key) | N/A | O(1)* (insert) | N/A | N/A | N/A | O(1)* (remove by key) |
+| **`HashMap`** | N/A | O(1)* (by key) | N/A | O(1)* (insert) | N/A | N/A | N/A | O(1)* (remove by key) |
+| **`SplayTreeMap`** | N/A | O(log n)* (key)| N/A | O(log n)* (insert) | N/A | N/A | N/A | O(log n)* (remove by key) |
 | **`Queue` (`ListQueue`)** | N/A | O(n) | O(1)* | O(1)* | N/A | O(1) | O(1) | O(n) |
 | **`DoubleLinkedQueue`** | N/A | O(n) | O(1) | O(1) | O(1)** | O(1) | O(1) | O(1)** |
 | **`LinkedList`** | N/A | O(n) | O(1) | O(1) | O(1)** | O(1) | O(1) | O(1)** |

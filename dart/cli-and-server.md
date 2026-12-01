@@ -1,5 +1,5 @@
 ---
-sidebar_position: 27
+sidebar_position: 26
 title: CLI & Server-Side Dart
 description: Learn how to build CLI tools and HTTP servers in pure Dart using dart:io, the args package, shelf, and native compilation.
 ---
@@ -52,6 +52,7 @@ my_cli/
 ## `dart:io` — File System
 
 ```dart
+import 'dart:convert';
 import 'dart:io';
 
 // ── Reading files ─────────────────────────────────────────────────────
@@ -152,6 +153,7 @@ print(Platform.script.toFilePath());     // path to running script
 ## `dart:io` — Standard Input & Output
 
 ```dart
+import 'dart:convert';
 import 'dart:io';
 
 // ── stdout / stderr ───────────────────────────────────────────────────
@@ -231,16 +233,20 @@ The `args` package is the standard way to handle CLI arguments:
 ```yaml
 # pubspec.yaml
 dependencies:
-  args: ^2.5.0
+  args: ^2.7.0
 ```
 
 ```dart
-import 'package:args/args.dart';
 import 'dart:io';
+import 'package:args/args.dart';
 
 void main(List<String> arguments) {
   final parser = ArgParser()
     // Flags — boolean, no value
+    ..addFlag('help',
+        abbr: 'h',
+        help: 'Print this usage information',
+        negatable: false)
     ..addFlag('verbose',
         abbr: 'v',
         help: 'Enable verbose output',
@@ -300,7 +306,10 @@ void main(List<String> arguments) {
     exit(0);
   }
 
-  if (verbose) print('Processing ${files.length} file(s)...');
+  if (verbose) {
+    print('Processing ${files.length} file(s) → $output '
+        '(format=$format, timeout=${timeout}s, tags=$tags)...');
+  }
   if (dryRun)  print('[DRY RUN] No changes will be made');
 
   for (final file in files) {
@@ -329,7 +338,7 @@ import 'dart:io';
 
 // ── Define commands ───────────────────────────────────────────────────
 
-class ServeCommand extends Command {
+class ServeCommand extends Command<void> {
   @override
   String get name        => 'serve';
   @override
@@ -351,7 +360,7 @@ class ServeCommand extends Command {
   }
 }
 
-class BuildCommand extends Command {
+class BuildCommand extends Command<void> {
   @override
   String get name        => 'build';
   @override
@@ -371,7 +380,7 @@ class BuildCommand extends Command {
   }
 }
 
-class MigrateCommand extends Command {
+class MigrateCommand extends Command<void> {
   @override
   String get name        => 'migrate';
   @override
@@ -386,13 +395,13 @@ class MigrateCommand extends Command {
   String get usageFooter => '\nRun a specific migration direction.';
 }
 
-class MigrateUpCommand extends Command {
+class MigrateUpCommand extends Command<void> {
   @override String get name        => 'up';
   @override String get description => 'Apply pending migrations';
   @override Future<void> run() async => print('Running migrations up...');
 }
 
-class MigrateDownCommand extends Command {
+class MigrateDownCommand extends Command<void> {
   @override String get name        => 'down';
   @override String get description => 'Roll back last migration';
   @override Future<void> run() async => print('Rolling back migration...');
@@ -401,7 +410,7 @@ class MigrateDownCommand extends Command {
 // ── Wire up with CommandRunner ─────────────────────────────────────────
 
 Future<void> main(List<String> args) async {
-  final runner = CommandRunner('mytool', 'A Dart CLI toolkit')
+  final runner = CommandRunner<void>('mytool', 'A Dart CLI toolkit')
     ..addCommand(ServeCommand())
     ..addCommand(BuildCommand())
     ..addCommand(MigrateCommand());
@@ -428,6 +437,7 @@ dart run bin/mytool.dart serve --help
 ## Running External Processes
 
 ```dart
+import 'dart:convert';
 import 'dart:io';
 
 // ── Simple: run and wait ──────────────────────────────────────────────
@@ -568,6 +578,7 @@ exit(1);   // failure — terminates immediately, no cleanup!
 ## Signal Handling
 
 ```dart
+import 'dart:async';
 import 'dart:io';
 
 Future<void> main() async {
@@ -610,14 +621,14 @@ Future<void> runForever() async {
 
 ```yaml
 dependencies:
-  shelf:            ^1.4.0
-  shelf_router:     ^1.1.0
-  shelf_static:     ^1.1.0
+  shelf:            ^1.4.3
+  shelf_router:     ^1.1.5
+  shelf_static:     ^1.2.0
 ```
 
 ```dart
-import 'dart:io';
 import 'dart:convert';
+import 'dart:io';
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as io;
 import 'package:shelf_router/shelf_router.dart';
@@ -628,6 +639,7 @@ final _users = <String, Map<String, dynamic>>{
   '1': {'id': '1', 'name': 'Alice', 'email': 'alice@example.com'},
   '2': {'id': '2', 'name': 'Bob',   'email': 'bob@example.com'},
 };
+var _nextId = 3;
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
@@ -703,7 +715,7 @@ Future<Response> createUser(Request request) async {
     return badRequest('name and email are required');
   }
 
-  final id   = (_users.length + 1).toString();
+  final id   = (_nextId++).toString();
   final user = {'id': id, 'name': name, 'email': email};
   _users[id] = user;
 

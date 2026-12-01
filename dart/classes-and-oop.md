@@ -44,6 +44,16 @@ print(acc.balance);  // 600.0
 print(acc);          // BankAccount(Alice, $600.0)
 ```
 
+:::tip Dart 3.13+: primary constructors
+Simple classes can declare their fields and constructor in the class header:
+
+```dart
+class Point(final int x, final int y);   // fields x and y + constructor Point(x, y)
+```
+
+See [Constructors → Primary constructors](./constructors.md#primary-constructors-dart-313) for the details.
+:::
+
 ---
 
 ## Instance Variables — Access & Visibility
@@ -77,7 +87,7 @@ class Person {
 }
 ```
 
-> **Dart privacy is library-level, not class-level.** Two classes in the same file can freely access each other's `_` members.
+> **Dart privacy is library-level, not class-level.** Two classes in the same library (the same file, plus any `part` files) can freely access each other's `_` members.
 
 ---
 
@@ -161,6 +171,9 @@ class Circle extends Shape {
 Abstract classes define **contracts** — what a type *must* do, not how:
 
 ```dart
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+
 abstract class Repository<T, ID> {
   // Abstract — subclasses must implement
   Future<T?> findById(ID id);
@@ -196,11 +209,11 @@ class InMemoryUserRepository extends Repository<User, int> {
   Future<User?> findById(int id) async => _store[id];
 
   @override
-  Future<T> save(User entity) async {
+  Future<User> save(User entity) async {
     _store[entity.id] = entity;
     return entity;
   }
-  // ...
+  // ... findAll() and deleteById() omitted for brevity
 }
 ```
 
@@ -208,13 +221,15 @@ class InMemoryUserRepository extends Repository<User, int> {
 
 ## Interfaces — `implements`
 
-In Dart, **every class implicitly defines an interface**. No `interface` keyword needed:
+In Dart, **every class implicitly defines an interface** — any class can be used after `implements`. To declare a *pure* interface (no implementation, can't be extended or instantiated), the Dart 3 idiom is `abstract interface class`:
 
 ```dart
-// Define interfaces as abstract classes
-abstract class Printable  { void print_();  }
-abstract class Exportable { Future<void> exportTo(String path); }
-abstract class Searchable { List<String> search(String query); }
+import 'dart:io';
+
+// Pure interfaces (Dart 3)
+abstract interface class Printable  { void prettyPrint(); }
+abstract interface class Exportable { Future<void> exportTo(String path); }
+abstract interface class Searchable { List<String> search(String query); }
 
 // Implement multiple interfaces
 class Document implements Printable, Exportable, Searchable {
@@ -222,7 +237,7 @@ class Document implements Printable, Exportable, Searchable {
   final String content;
   Document(this.title, this.content);
 
-  @override void print_() => print('=== $title ===\n$content');
+  @override void prettyPrint() => print('=== $title ===\n$content');
 
   @override Future<void> exportTo(String path) async {
     await File(path).writeAsString('$title\n$content');
@@ -234,7 +249,9 @@ class Document implements Printable, Exportable, Searchable {
 
 // Polymorphism through interfaces
 void printAll(List<Printable> items) {
-  for (final item in items) item.print_();
+  for (final item in items) {
+    item.prettyPrint();
+  }
 }
 ```
 
@@ -264,9 +281,10 @@ Inheritance is often overused. **Composition** is more flexible:
 
 ```dart
 // ❌ Inheritance — rigid, breaks encapsulation
-class Stack<T> extends List<T> {
-  // exposes add(), remove(), sort()... we don't want those on a stack!
-}
+// class Stack<T> extends ListBase<T> { ... }
+// Every List method — insert(), sort(), removeAt()... — leaks into the
+// Stack API. (List itself can't even be extended: it only has factory
+// constructors. dart:collection's ListBase exists for that.)
 
 // ✅ Composition — precise, controlled
 class Stack<T> {
@@ -280,8 +298,9 @@ class Stack<T> {
 }
 
 // Another example — prefer having over being
+class User { final int id; User(this.id); }
 class Logger { void log(String msg) => print('[LOG] $msg'); }
-class ApiService { void call() {} }
+class ApiService { Future<User> fetchUser(int id) async => User(id); }
 
 // ❌ Inherit Logger just to get logging
 class BadUserService extends Logger { }
@@ -292,9 +311,9 @@ class UserService {
   final Logger _log;
   UserService(this._api, this._log);
 
-  Future<User> getUser(int id) async {
+  Future<User> getUser(int id) {
     _log.log('Fetching user $id');
-    return _api.call();
+    return _api.fetchUser(id);
   }
 }
 ```
@@ -423,11 +442,12 @@ final class Email {
 }
 
 // base — can be extended but NOT implemented
-// Guarantees your mixin / super-class logic always runs
+// Guarantees your super-class logic always runs (no fake implementations)
 base class Service {
-  void log(String msg) => print('[${runtimeType}] $msg');
-  // Subclasses inherit log(), but can't be stubbed out entirely
+  void log(String msg) => print('[$runtimeType] $msg');
 }
+// Subclasses of a base class must themselves be base, final, or sealed
+base class UserService2 extends Service {}
 
 // interface — can be implemented but NOT extended
 // Lets you swap implementations without inheriting behaviour
@@ -437,7 +457,7 @@ interface class DataSource {
 
 // sealed — only subclassable within the same library
 // Perfect for algebraic data types / discriminated unions
-sealed class Token {}
+sealed class Token { const Token(); }
 final class NumberToken extends Token { final double value; NumberToken(this.value); }
 final class OpToken    extends Token { final String op;    OpToken(this.op); }
 final class EofToken   extends Token { const EofToken(); }
@@ -452,15 +472,23 @@ mixin class Observable {
 
 ### Modifier decision table
 
+The restrictions below apply **outside the library** that declares the class — inside its own library, a class can always be extended and implemented.
+
 | Modifier | Extend? | Implement? | Instantiate? | Use When |
 |----------|---------|-----------|-------------|----------|
 | *(none)* | ✅ | ✅ | ✅ | General purpose class |
 | `abstract` | ✅ | ✅ | ❌ | Base class / contract |
 | `final` | ❌ | ❌ | ✅ | Value type, security boundary |
 | `base` | ✅ | ❌ | ✅ | Shared logic that must run |
-| `interface` | ❌ | ✅ | ✅ | Pure API contract |
-| `sealed` | ✅ (same lib) | ✅ (same lib) | ❌ | Discriminated union / ADT |
-| `mixin class` | ✅ | ✅ | ✅ | Behaviour that can be mixed or instantiated |
+| `interface` | ❌ | ✅ | ✅ | Swappable implementations |
+| `abstract interface` | ❌ | ✅ | ❌ | Pure interface (like Java's `interface`) |
+| `abstract base` | ✅ | ❌ | ❌ | Template-method base classes |
+| `sealed` | ❌ | ❌ | ❌ | Discriminated union / ADT (subtypes in same library, exhaustive `switch`) |
+| `mixin class` | ✅ | ✅ | ✅ | Behaviour that can be mixed in or instantiated |
+
+:::info
+Modifiers are **opt-in restrictions** for library authors. App code rarely needs more than `abstract`, `sealed`, and occasionally `final`. Adding a modifier to a published class is a breaking change for anyone who was extending or implementing it.
+:::
 
 ---
 
@@ -469,14 +497,12 @@ mixin class Observable {
 Every Dart object inherits from `Object`:
 
 ```dart
-// The Object interface — inherited by everything
-abstract class Object {
-  bool operator ==(Object other);   // override for value equality
-  int get hashCode;                 // override alongside ==
-  String toString();                // override for readable output
-  Type get runtimeType;             // the actual runtime type
-  dynamic noSuchMethod(Invocation); // called on missing member
-}
+// The members every object inherits from Object (simplified):
+//   bool operator ==(Object other)              → override for value equality
+//   int get hashCode                            → override alongside ==
+//   String toString()                           → override for readable output
+//   Type get runtimeType                        → the actual runtime type
+//   dynamic noSuchMethod(Invocation invocation) → called on a missing member (dynamic calls)
 
 // runtimeType at runtime
 Object x = 'hello';
@@ -503,6 +529,7 @@ print(identical(a, c)); // false
 | Extend | `class B extends A` | Single inheritance, `super` available |
 | Implement | `class B implements A` | Must re-implement entire public API |
 | Abstract | `abstract class A` | Can't instantiate, defines contract |
+| Pure interface | `abstract interface class A` | Implement only, no extending |
 | Sealed | `sealed class A` | Subclass only in same library |
 | Final class | `final class A` | No extending or implementing |
 | Base class | `base class A` | Extend yes, implement no |

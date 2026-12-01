@@ -19,11 +19,25 @@ final numbers = [1, 2, 3, 4];
 final squared = numbers.map((n) => n * n).toList(); // [1, 4, 9, 16]
 ```
 
-### `where()` & `whereType()` — Filter
+### `where()`, `whereType()`, & `nonNulls` — Filter
 
 ```dart
 final mixed = [1, 'apple', 2, 'banana', 3.14];
 final intsOnly = mixed.whereType<int>().toList(); // [1, 2]
+
+// Dart 3+: drop nulls and narrow Iterable<T?> to Iterable<T>
+final maybeNums = [1, null, 2, null, 3];
+final clean = maybeNums.nonNulls.toList(); // [1, 2, 3] — List<int>
+```
+
+### `indexed`, `firstOrNull`, `lastOrNull`, `singleOrNull` (Dart 3+)
+
+```dart
+for (final (i, item) in ['a', 'b', 'c'].indexed) {
+  print('$i: $item'); // 0: a, 1: b, 2: c
+}
+
+print(<int>[].firstOrNull); // null
 ```
 
 ### `expand()` — FlatMap / Flattening

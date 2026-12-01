@@ -41,6 +41,10 @@ late final String initials;          // set once, then immutable
 late final int expensiveResult = _compute(); // lazy — computed on first access
 ```
 
+:::note Top-level and static variables are lazy
+Top-level variables and `static` fields are initialized **the first time they are read**, not when the program starts — as if they were implicitly `late`. Local variables and instance fields are initialized eagerly.
+:::
+
 ### The `var` vs `final` vs `const` Decision
 
 ```dart
@@ -73,20 +77,29 @@ cache['key'] = 42;  // ✅ mutating the map is fine
 ### int
 
 ```dart
-// 64-bit signed integer on all platforms
-int score   = 100;
-int negScore = -42;
-int hex     = 0xFF;          // 255 — hexadecimal literal
-int octal   = 0o77;          // 63  — octal literal (Dart 3+)
-int binary  = 0b1010_1010;   // 170 — binary with separator
-int million = 1_000_000;     // underscores improve readability
-
-// Arithmetic
-print(10 ~/ 3);   // 3  — integer division (unique Dart operator)
-print(10 % 3);    // 1  — modulo / remainder
-print(2.pow(10)); // doesn't exist — use dart:math pow()
 import 'dart:math';
-print(pow(2, 10)); // 1024
+
+void main() {
+  // 64-bit signed integer on native platforms (VM, AOT, Wasm).
+  // On the JS web target, int is a JavaScript number: exact only up to 2^53.
+  int score    = 100;
+  int negScore = -42;
+  int hex      = 0xFF;            // 255 — hexadecimal literal
+  int million  = 1_000_000;       // digit separators (Dart 3.6+)
+  int mask     = 0xFF_FF_00_00;   // separators work in hex too
+  int bits     = int.parse('10101010', radix: 2); // 170 — Dart has no binary or octal literals
+
+  // Arithmetic
+  print(10 ~/ 3);    // 3  — integer division (unique Dart operator)
+  print(10 % 3);     // 1  — modulo / remainder (always non-negative)
+  print(-7 % 3);     // 2
+  print((-7).remainder(3)); // -1 — keeps the sign of the dividend
+  print(pow(2, 10)); // 1024 — no ** operator; use pow() from dart:math
+
+  // Bit tricks
+  print(12.bitLength);          // 4
+  print(0x7FFFFFFFFFFFFFFF + 1); // wraps to -9223372036854775808 on native
+  print(BigInt.parse('123456789012345678901234567890') * BigInt.two); // arbitrary precision
 
 // int properties & methods
 print(42.isEven);           // true
@@ -97,7 +110,12 @@ print(255.toRadixString(2));  // 11111111
 print(int.parse('42'));        // 42
 print(int.parse('FF', radix: 16)); // 255
 print(int.tryParse('abc'));    // null — safe parse
+}
 ```
+
+:::tip Digit separators (Dart 3.6+)
+Underscores can go between any two digits of a number literal — `1_000_000`, `0.000_001`, `0xFF_FF`, `1_000.5e1_0`. They're purely visual: the value is unchanged. They can't appear at the start or end of a number, or next to `.`, `x`, or `e`.
+:::
 
 ### double
 
@@ -231,19 +249,19 @@ s.toUpperCase()        // '  HELLO, WORLD!  '
 s.contains('World')    // true
 s.startsWith('  H')    // true
 s.endsWith('!  ')      // true
-s.indexOf('World')     // 8   (first occurrence)
-s.lastIndexOf('l')     // 10  (last occurrence)
+s.indexOf('World')     // 9   (first occurrence)
+s.lastIndexOf('l')     // 12  (last occurrence)
 s.indexOf('xyz')       // -1  (not found)
 
 // Slicing & splitting
 s.substring(2, 7)      // 'Hello'
 s.split(', ')          // ['  Hello', 'World!  ']
-s.split('')            // list of individual characters
-s.characters           // grapheme-aware iteration (package:characters)
+s.split('')            // list of UTF-16 code units as strings
+// s.characters        // grapheme-aware — needs import 'package:characters/characters.dart'
 
 // Replacing
 s.replaceAll('l', 'r')           // '  Herro, Worrd!  '
-s.replaceFirst('l', 'r')         // '  Herro, World!  '
+s.replaceFirst('l', 'r')         // '  Herlo, World!  '
 s.replaceAllMapped(RegExp(r'\w+'), (m) => m.group(0)!.toUpperCase())
 
 // Testing
@@ -259,7 +277,7 @@ int.parse('42')                  // 42
 int.tryParse('abc')              // null
 double.parse('3.14')             // 3.14
 double.tryParse('xyz')           // null
-bool.tryParse('true')            // true (Dart 3.3+)
+bool.tryParse('true')            // true (Dart 3.0+)
 
 // Checking
 RegExp(r'^\d+$').hasMatch('123') // true — all digits
@@ -323,14 +341,17 @@ Object?                  ← top type — everything including null
 │   │   └── double
 │   ├── String
 │   ├── bool
-│   ├── List<E>
-│   ├── Set<E>
+│   ├── Iterable<E>
+│   │   ├── List<E>
+│   │   └── Set<E>
 │   ├── Map<K,V>
 │   ├── Function
 │   ├── Record
+│   ├── Enum
 │   └── ... (your classes)
-├── Null                 ← only 'null' has this type
-└── Never                ← bottom type — no values, never returns
+└── Null                 ← only 'null' has this type
+
+Never                    ← bottom type — a subtype of every type, has no values
 ```
 
 ### `Object?` vs `Object` vs `dynamic` vs `Never`
@@ -356,15 +377,18 @@ escape.whatever;      // no IDE help, no compile error
 
 // Never — the bottom type, no valid value exists
 // A function returning Never NEVER returns normally
-Never alwaysThrows(String msg) => throw ArgumentError(msg);
-Never alwaysLoops() { while(true) {} }
+Never fail(String msg) => throw StateError(msg);
+Never alwaysLoops() { while (true) {} }
 
-// Never is useful for exhaustiveness
-String classify(bool b) => switch (b) {
-  true  => 'yes',
-  false => 'no',
-  // Never reached — but if b were dynamic, Never would signal that
-};
+// Because fail() returns Never, flow analysis knows code after it is
+// unreachable — so `name` is promoted to String on the next line.
+String greet(String? name) {
+  if (name == null) fail('name is required');
+  return 'Hello, ${name.toUpperCase()}';
+}
+
+// A `throw` expression also has type Never, so it fits anywhere:
+String requireEnv(String? value) => value ?? (throw ArgumentError('missing'));
 ```
 
 ---
@@ -384,7 +408,7 @@ var list = [1, 2, 3];        // List<int>
 var map  = {'a': 1, 'b': 2}; // Map<String, int>
 var set  = {1.0, 2.0};       // Set<double>
 
-// Mixed lists — infers common supertype
+// Mixed lists — infers the least upper bound
 var mixed  = [1, 2.0];       // List<num>
 var mixed2 = [1, 'hello'];   // List<Object>
 var mixed3 = [1, null];      // List<int?>
@@ -431,20 +455,37 @@ String process(String? input) {
   return input.trim().toUpperCase();
 }
 
-// Promotion does NOT work on class fields (thread-safety)
+// Public or mutable fields are NOT promoted: a subclass could override the
+// field with a getter, or other code could reassign it between check and use.
 class Foo {
   String? name;
 
   void show() {
     if (name != null) {
-      // name might be set to null by another thread between check and use
-      print(name!.length); // ← need ! for fields (Dart won't promote them)
+      print(name!.length); // ← need ! (or a local copy) for public/mutable fields
     }
-    // Workaround: capture to local variable first
+    // Workaround: capture to a local variable first
     final local = name;
     if (local != null) {
       print(local.length); // ✅ local variable IS promoted
     }
+    // Or use an if-case pattern, which binds a promoted local in one step
+    if (name case final n?) {
+      print(n.length); // ✅
+    }
+  }
+}
+
+// Dart 3.2+: PRIVATE FINAL fields are promoted (within the same library)
+class Bar {
+  final String? _label;
+  Bar(this._label);
+
+  int labelLength() {
+    if (_label != null) {
+      return _label.length; // ✅ promoted — no ! needed
+    }
+    return 0;
   }
 }
 ```
@@ -485,6 +526,39 @@ var dart   = String.fromCharCodes([68, 97, 114, 116]); // Dart
 
 ---
 
+## Wildcard Variables — `_` (Dart 3.7+)
+
+A local variable or parameter named `_` is a **wildcard**: it doesn't create a binding, so you can use it any number of times to say "I don't need this value."
+
+```dart
+class Logger {
+  // Constructor parameters you must accept but don't use
+  Logger(String _, int _);
+}
+
+void main() {
+  final list = [1, 2, 3];
+  final map = {'a': 1, 'b': 2};
+
+  // Ignore callback parameters you don't use
+  list.forEach((_) => print('tick'));
+  map.forEach((_, value) => print(value));
+
+  // Declare locals you never read — no binding is created
+  var _ = list.removeLast();
+  int _ = 1;
+  int _ = 2; // ✅ no "duplicate name" error
+
+  // print(_); // ❌ error — a wildcard can't be read
+}
+```
+
+:::note
+Before Dart 3.7, `_` was an ordinary identifier, and code often used `__` and `___` for the second and third unused parameters. With `sdk: ^3.7.0` or higher, just write `_` each time. Top-level and member names (`class _ {}`, a field named `_`) still bind as usual.
+:::
+
+---
+
 ## `typedef` — Type Aliases
 
 ```dart
@@ -519,13 +593,13 @@ Named<int> entry = (label: 'score', value: 100);
 
 ## Summary
 
-| Keyword | Reassignable? | Value Timing | Null? |
+| Keyword | Reassignable? | Value Timing | Nullable? |
 |---------|:---:|---|:---:|
-| `var` | ✅ | Runtime | Only if `?` |
-| `final` | ❌ | Runtime | Only if `?` |
-| `const` | ❌ | Compile time | ❌ Never |
-| `late` | ✅* | Before first read | ❌ Never |
-| `dynamic` | ✅ | Runtime | ✅ Yes |
+| `var` | ✅ | Runtime | Only if the type has `?` |
+| `final` | ❌ | Runtime | Only if the type has `?` |
+| `const` | ❌ | Compile time | Only if the type has `?` |
+| `late` | ✅ (`late final`: once) | Lazily, before first read | Only if the type has `?` |
+| `dynamic` | ✅ | Runtime | ✅ Always |
 
 | Type | Meaning |
 |------|---------|

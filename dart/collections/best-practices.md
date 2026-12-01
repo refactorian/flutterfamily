@@ -46,11 +46,15 @@ class OrderManager {
 In function parameters, accept `Iterable<T>` or `Set<T>` rather than requiring concrete `List<T>` when indexing is not required.
 
 ```dart
-// Good: Flexible parameter type
+// Good: Flexible parameter type, single-pass traversal
 double calculateAverage(Iterable<num> numbers) {
-  if (numbers.isEmpty) return 0;
-  final total = numbers.reduce((a, b) => a + b);
-  return total / numbers.length;
+  var sum = 0.0;
+  var count = 0;
+  for (final n in numbers) {
+    sum += n;
+    count++;
+  }
+  return count == 0 ? 0 : sum / count;
 }
 
 // Avoid: Overly restrictive parameter requirement
@@ -91,24 +95,29 @@ print(lazyEvens.first);  // Re-evaluates where()
 
 ## 4. Modern Language Features Guidelines
 
-### Prefer Collection Literals over Imperative Loops
-Use spread `...`, collection `if`, and collection `for` to build collections declaratively.
+### Prefer Collection Literals & Null-Aware Elements over Imperative Loops
+Use spread `...`, collection `if`, collection `for`, and null-aware elements (`?x`, Dart 3.8+) to build collections declaratively:
 
 ```dart
 // Good (Declarative)
+String? optionalBadge = user.isPro ? 'PRO' : null;
 final navItems = [
   'Home',
   if (user.isAdmin) 'Admin Dashboard',
   for (final item in dynamicCategories) item.name,
+  ?optionalBadge, // omitted automatically when null (Dart 3.8+)
 ];
 
 // Avoid (Imperative mutation)
-final navItems = ['Home'];
+final navItemsLegacy = ['Home'];
 if (user.isAdmin) {
-  navItems.add('Admin Dashboard');
+  navItemsLegacy.add('Admin Dashboard');
 }
 for (final item in dynamicCategories) {
-  navItems.add(item.name);
+  navItemsLegacy.add(item.name);
+}
+if (optionalBadge != null) {
+  navItemsLegacy.add(optionalBadge);
 }
 ```
 

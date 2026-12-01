@@ -1,12 +1,12 @@
 ---
 title: Collection Literals
 sidebar_position: 16
-description: Complete guide to Dart collection literals — list, set, and map syntax, collection if, collection for, spread operator, null-aware spread, and nested collections.
+description: Complete guide to Dart collection literals — list, set, and map syntax, collection if, collection for, spread operator, null-aware spread, and null-aware elements (Dart 3.8+).
 ---
 
 # Collection Literals
 
-Dart has rich **literal syntax** for creating collections inline. Beyond the basic `[...]`, `{...}`, syntax, Dart supports `collection if`, `collection for`, the spread operator `...`, and null-aware spread `...?` — all directly inside literals.
+Dart has rich **literal syntax** for creating collections inline. Beyond basic `[...]`, `{...}`, Dart supports `collection if`, `collection for`, spread (`...` / `...?`), and null-aware elements (`?x`, Dart 3.8+) — all directly inside literals.
 
 ---
 
@@ -168,6 +168,25 @@ Map<String, dynamic> payload = {
 };
 ```
 
+### Null-Aware Elements (`?x`, Dart 3.8+)
+
+Prefix a list/set element or a map key/value with `?` to **omit it automatically when `null`**:
+
+```dart
+List<String> formatName(String? middleName, String? suffix) =>
+    ['Ada', ?middleName, 'Lovelace', ?suffix];
+
+Map<String, Object> buildQuery(int? limit) => {
+  'q': 'dart',
+  'limit': ?limit, // entry omitted when limit is null
+};
+
+void main() {
+  print(formatName(null, 'Jr.')); // [Ada, Lovelace, Jr.] — List<String>
+  print(buildQuery(null));        // {q: dart}
+}
+```
+
 ---
 
 ## `collection if`
@@ -192,15 +211,17 @@ print(menuItems);
 // [Home, Explore, Profile, Settings, Help]
 ```
 
-### `if-else`
+### Conditional values vs `collection if` in maps
 
 ```dart
 bool isDarkMode = true;
 
+// Use ?: for a conditional value; `collection if` conditionally includes an ENTRY
 var themeConfig = {
-  'mode': if (isDarkMode) 'dark' else 'light',
-  'background': if (isDarkMode) '#1a1a1a' else '#ffffff',
-  'text': if (isDarkMode) '#e2e8f0' else '#1a202c',
+  'mode': isDarkMode ? 'dark' : 'light',
+  'background': isDarkMode ? '#1a1a1a' : '#ffffff',
+  'text': isDarkMode ? '#e2e8f0' : '#1a202c',
+  if (isDarkMode) 'highContrast': true,
 };
 ```
 
@@ -434,7 +455,7 @@ var list = [
 ];
 
 // ✅ Use spread + list for multiple items
-var list = [
+var safeList = [
   if (condition) ...['a', 'b'],
 ];
 ```

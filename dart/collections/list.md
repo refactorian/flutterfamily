@@ -135,7 +135,7 @@ Creates a new list with the same elements as the given iterable. **Preferred ove
 ```dart
 Set<int> sourceSet = {3, 1, 4, 1, 5};
 List<int> fromSet = List.of(sourceSet);
-print(fromSet); // [3, 1, 4, 5]  (order may vary)
+print(fromSet); // [3, 1, 4, 5] (insertion order from Set literal)
 
 // From another list
 var copy = List.of([1, 2, 3]);
@@ -409,12 +409,13 @@ print(words); // [fig, kiwi, apple, banana]
 Randomly shuffles the list in place.
 
 ```dart
+import 'dart:math';
+
 var list = [1, 2, 3, 4, 5];
 list.shuffle();
 print(list); // e.g. [3, 1, 5, 2, 4]
 
 // With a seeded random for reproducibility
-import 'dart:math';
 list.shuffle(Random(42));
 ```
 
@@ -629,10 +630,10 @@ void main() {
   cart.addItem(CartItem('Bread', 2.99, 1));
   cart.addItem(CartItem('Milk', 3.49, 2));
 
-  print('Total: \$${cart.total.toStringAsFixed(2)}'); // Total: $13.45
+  print('Total: \$${cart.total.toStringAsFixed(2)}'); // Total: $14.47
 
   for (var item in cart.sortedByPrice) {
-    print('${item.name}: \$${item.price}');
+    print('${item.name}: \$${item.price.toStringAsFixed(2)}');
   }
   // Milk: $3.49
   // Bread: $2.99
@@ -662,7 +663,11 @@ class TaskManager {
   List<Task> get highPriority =>
       tasks.where((t) => t.priority == Priority.high && !t.completed).toList();
 
-  void completeAll() => tasks.forEach((t) => t.completed = true);
+  void completeAll() {
+    for (final t in tasks) {
+      t.completed = true;
+    }
+  }
 
   List<Task> get sortedByPriority =>
       [...tasks]..sort((a, b) => b.priority.index.compareTo(a.priority.index));
@@ -803,29 +808,33 @@ for (var item in list) {
 list.removeWhere((item) => item.isEven);
 ```
 
-### ❌ Sharing mutable default list values
+### ❌ Mutating a shared `const []` default parameter
 
 ```dart
-// ❌ WRONG — every call gets the same list reference
-class Config {
+// ❌ WRONG — `const []` is unmodifiable, so config.tags.add(...) throws UnsupportedError!
+class BadConfig {
   List<String> tags;
-  Config({this.tags = const []});
+  BadConfig({this.tags = const []});
 }
 
-// ✅ CORRECT — use const or copy
-Config({List<String>? tags}) : tags = tags ?? [];
+// ✅ CORRECT — create a fresh mutable list when omitted (or keep `final` if read-only)
+class Config {
+  List<String> tags;
+  Config({List<String>? tags}) : tags = tags ?? [];
+}
 ```
 
 ### ❌ Comparing lists with `==`
 
 ```dart
+import 'package:collection/collection.dart';
+
 var a = [1, 2, 3];
 var b = [1, 2, 3];
 print(a == b); // false — different object references!
 
 // ✅ Use package:collection
-import 'package:collection/collection.dart';
-print(const ListEquality().equals(a, b)); // true
+print(const ListEquality<int>().equals(a, b)); // true
 ```
 
 ### ❌ Using `List.filled` for mutable sub-lists

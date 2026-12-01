@@ -18,24 +18,25 @@ By default, Dart collections use the `identical()` check when evaluated with `==
 final listA = [1, 2, 3];
 final listB = [1, 2, 3];
 
-print(listA == listB); // FALSE! Different references in memory.
+print(listA == listB); // false! Different references in memory.
 
 final listC = listA;
-print(listA == listC); // TRUE! Same reference.
+print(listA == listC); // true! Same reference.
 ```
 
 The same applies to `Set` and `Map`:
 
 ```dart
-print({'a': 1} == {'a': 1}); // FALSE
-print({1, 2, 3} == {1, 2, 3}); // FALSE
+print({'a': 1} == {'a': 1}); // false
+print({1, 2, 3} == {1, 2, 3}); // false
 ```
 
-:::info Exception: `const` Collections
-Compile-time constant (`const`) collections are **canonicalized**. Identical `const` collection literals evaluate to the exact same instance:
+:::info Exception: `const` Collections & Records
+Compile-time constant (`const`) collections are **canonicalized**, so identical `const` literals compare `true`. Likewise, Dart 3 **Records** implement structural `==` and `hashCode` automatically: `(1, 'a') == (1, 'a')` is `true`.
 
 ```dart
-print(const [1, 2] == const [1, 2]); // TRUE! (Same constant instance)
+print(const [1, 2] == const [1, 2]); // true! (Same constant instance)
+print((1, 'a') == (1, 'a'));         // true! (Records have value equality)
 ```
 :::
 
@@ -48,7 +49,7 @@ To compare collections by their contents, use the `package:collection` package.
 ```yaml
 # pubspec.yaml
 dependencies:
-  collection: ^1.18.0
+  collection: ^1.19.1
 ```
 
 ### Shallow Equality Helpers
@@ -57,16 +58,16 @@ dependencies:
 import 'package:collection/collection.dart';
 
 // List equality
-final listEq = ListEquality();
-print(listEq.equals([1, 2, 3], [1, 2, 3])); // TRUE
+const listEq = ListEquality<int>();
+print(listEq.equals([1, 2, 3], [1, 2, 3])); // true
 
 // Set equality (ignores element order)
-final setEq = SetEquality();
-print(setEq.equals({3, 2, 1}, {1, 2, 3})); // TRUE
+const setEq = SetEquality<int>();
+print(setEq.equals({3, 2, 1}, {1, 2, 3})); // true
 
 // Map equality
-final mapEq = MapEquality();
-print(mapEq.equals({'a': 1}, {'a': 1})); // TRUE
+const mapEq = MapEquality<String, int>();
+print(mapEq.equals({'a': 1}, {'a': 1})); // true
 ```
 
 ---

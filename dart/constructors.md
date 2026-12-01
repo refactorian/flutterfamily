@@ -6,6 +6,11 @@ description: Default, named, factory, redirecting, initializer list, and const c
 
 Constructors are the entry points for creating objects. Dart gives you a rich set of constructor forms — each solving a specific problem. Understanding all of them is essential for writing idiomatic Dart.
 
+:::info What's new
+- **Dart 3.12** — [private named parameters](#private-named-parameters-dart-312): `Point({required this._x})`
+- **Dart 3.13** — [primary constructors](#primary-constructors-dart-313): `class Point(final int x, final int y);`, plus `new` / `factory` constructors that don't repeat the class name
+:::
+
 ---
 
 ## Default Constructor
@@ -15,11 +20,12 @@ class Point {
   int x;
   int y;
 
-  // Verbose form
-  Point(int x, int y) {
-    this.x = x;
-    this.y = y;
-  }
+  // Verbose form — fields assigned in the initializer list
+  Point(int x, int y) : x = x, y = y;
+
+  // ❌ Assigning in the body doesn't compile for non-nullable fields:
+  // Point(int x, int y) { this.x = x; this.y = y; }
+  // The fields must be initialized BEFORE the body runs.
 }
 
 // ✅ Idiomatic — initializing formals (this.param)
@@ -75,7 +81,7 @@ class Widget {
 
 class Text extends Widget {
   final String data;
-  // ✅ Dart 3 style — used in every Flutter widget
+  // ✅ Super parameter — the pattern used by every Flutter widget
   const Text(this.data, {super.key});
 }
 ```
@@ -90,7 +96,7 @@ Classes can have any number of named constructors. Name them after their purpose
 class Color {
   final int r, g, b, a;
 
-  // Primary constructor
+  // Unnamed (default) constructor
   const Color(this.r, this.g, this.b, [this.a = 255]);
 
   // Semantic named constructors
@@ -147,6 +153,8 @@ An initializer list runs **before** the constructor body and **before** the supe
 - Call the super constructor with transformed arguments
 
 ```dart
+import 'dart:math';
+
 class ImmutableVector {
   final double x, y;
   final double magnitude;         // derived — can't use constructor body for final
@@ -181,15 +189,21 @@ class ColoredPoint {
         assert(color.isNotEmpty, 'Color cannot be empty');
 }
 
-// Transforming before passing to super
-class CaseInsensitiveKey extends Comparable<CaseInsensitiveKey> {
-  final String _key;
-  CaseInsensitiveKey(String key) : _key = key.toLowerCase();
+// Transforming arguments before passing them to super
+class Key {
+  final String value;
+  Key(this.value);
+}
 
-  @override int compareTo(CaseInsensitiveKey other) => _key.compareTo(other._key);
-  @override String toString() => _key;
+class CaseInsensitiveKey extends Key implements Comparable<CaseInsensitiveKey> {
+  CaseInsensitiveKey(String key) : super(key.toLowerCase());
+
+  @override int compareTo(CaseInsensitiveKey other) => value.compareTo(other.value);
+  @override String toString() => value;
 }
 ```
+
+The initializer list can't read `this` (except through the fields it is initializing on the left-hand side), so you can't call instance methods there.
 
 ---
 
@@ -282,6 +296,19 @@ class NullLogger implements Logger {
 
 var logger = Logger('console');  // returns ConsoleLogger
 
+// ── 3b. Redirecting factory — forwards to another class's constructor ──
+// (this is the syntax code generators like freezed use)
+abstract class Shape {
+  const factory Shape.square(double side) = Square;
+  double get area;
+}
+
+class Square implements Shape {
+  final double side;
+  const Square(this.side);
+  @override double get area => side * side;
+}
+
 // ── 4. JSON / deserialization (most common use case) ──────────────────
 class User {
   final int id;
@@ -336,6 +363,8 @@ class User {
 `const` constructors create **compile-time constants**. All fields must be `final`, and the body must be empty:
 
 ```dart
+import 'dart:math';
+
 class ImmutablePoint {
   final int x, y;
   const ImmutablePoint(this.x, this.y);
@@ -357,13 +386,19 @@ const b = ImmutablePoint(1, 2);
 print(identical(a, b)); // true — only one object created!
 
 // Flutter relies on this heavily:
-const padding = EdgeInsets.all(16);          // one object, reused
-const color   = Color(0xFF2196F3);           // same
-const text    = Text('Hello');               // same widget, never rebuilt
+// const padding = EdgeInsets.all(16);   // one object, reused
+// const color   = Color(0xFF2196F3);    // same
+// const text    = Text('Hello');        // same instance every build, so
+//                                       // Flutter can skip rebuilding it
 
 // ⚠️ const requires truly constant arguments
-const notAllowed = ImmutablePoint(DateTime.now().millisecondsSinceEpoch, 0);
+// const notAllowed = ImmutablePoint(DateTime.now().millisecondsSinceEpoch, 0);
 // ❌ DateTime.now() is not a compile-time constant
+
+// A const constructor can still be called without const — then it
+// creates a normal, non-canonicalized object:
+final runtime = ImmutablePoint(1, 2);
+print(identical(runtime, a)); // false
 ```
 
 ---
@@ -388,9 +423,11 @@ var makeOrigin = Point.origin;
 var o = makeOrigin();       // same as Point.origin()
 
 // Very useful with map/where/etc.
-var coords = [(1,2), (3,4), (5,6)];
-var points = coords.map((r) => Point(r.$1, r.$2)).toList(); // lambda
-var points2 = coords.map(Point.new.call).toList();           // tearoff style
+class Tag {
+  final String name;
+  Tag(this.name);
+}
+var tags = ['dart', 'flutter'].map(Tag.new).toList(); // instead of (n) => Tag(n)
 
 // Common pattern: list of objects from JSON list
 List<User> users = jsonList.map(User.fromJson).toList();
@@ -404,6 +441,8 @@ List<User> users = jsonList.map(User.fromJson).toList();
 When a field can't be set in the constructor but should only be set once:
 
 ```dart
+import 'package:collection/collection.dart'; // for groupListsBy (used below)
+
 class DatabaseConnection {
   late final String _connectionString;  // set once in init()
   late final Database _db;
@@ -424,6 +463,12 @@ class DatabaseConnection {
 }
 
 // Also used for lazy expensive computation
+class Sale {
+  final String region;
+  final double amount;
+  Sale(this.region, this.amount);
+}
+
 class Report {
   final List<Sale> _sales;
   Report(this._sales);
@@ -433,11 +478,123 @@ class Report {
       _sales.fold(0.0, (sum, s) => sum + s.amount);
 
   late final Map<String, double> byRegion = {
-    for (var g in _sales.groupBy((s) => s.region).entries)
-      g.key: g.value.fold(0.0, (s, sale) => s + sale.amount)
+    for (var MapEntry(:key, :value) in _sales.groupListsBy((s) => s.region).entries)
+      key: value.fold(0.0, (sum, sale) => sum + sale.amount),
   };
 }
 ```
+
+---
+
+## Private Named Parameters (Dart 3.12+)
+
+Named parameters are part of a class's public API, so they can't start with `_`. Before Dart 3.12 that meant initializing a **private** field from a named argument took an initializer list. Now you can write `this._field` directly. The caller still uses the public name (without the underscore):
+
+```dart
+// Before Dart 3.12
+class Session {
+  final String _token;
+  final Duration _ttl;
+  Session({required String token, Duration ttl = const Duration(hours: 1)})
+      : _token = token,
+        _ttl = ttl;
+}
+
+// Dart 3.12+
+class Session2 {
+  final String _token;
+  final Duration _ttl;
+  Session2({required this._token, this._ttl = const Duration(hours: 1)});
+
+  bool get isLongLived => _ttl > const Duration(hours: 12);
+}
+
+void main() {
+  final s = Session2(token: 'abc123', ttl: const Duration(days: 1)); // public names at the call site
+  print(s.isLongLived); // true
+}
+```
+
+---
+
+## Primary Constructors (Dart 3.13+)
+
+A **primary constructor** declares the constructor *and* its fields in the class header. It's pure shorthand — the semantics are the same as writing the fields and constructor by hand — but it removes most of the boilerplate in small classes. Set `sdk: ^3.13.0` in `pubspec.yaml` to use it.
+
+```dart
+// Before
+class Point {
+  final int x;
+  final int y;
+  const Point(this.x, this.y);
+}
+
+// Dart 3.13+ — same class in one line
+class const Point(final int x, final int y);
+```
+
+A parameter marked `final` or `var` **declares a field**. A parameter without either is an ordinary parameter, but it's in scope in the field initializers:
+
+```dart
+import 'dart:math';
+
+class Counter(var int count);                  // mutable field
+
+class User({required final String name, final int age = 0});  // named fields
+
+class Circle(double diameter) {                // `diameter` is NOT a field…
+  final double radius = diameter / 2;          // …but field initializers can use it
+}
+
+class Animal(final String name);
+class Dog(super.name, final String breed) extends Animal;  // super parameters work too
+
+
+class Vec._(final double dx, final double dy) {            // private (named) primary constructor
+  factory Vec.polar(double r, double angle) => Vec._(r * cos(angle), r * sin(angle));
+}
+```
+
+Need an initializer list or a constructor body? Put it inside the class with the `this` keyword:
+
+```dart
+class Temperature(final double celsius) {
+  this : assert(celsius >= -273.15, 'Below absolute zero') {
+    print('Created $celsius°C');
+  }
+}
+```
+
+### `new` and `factory` without repeating the class name
+
+Dart 3.13 also lets **any** constructor in the class body be declared with `new` (generative) or `factory`, instead of the class name:
+
+```dart
+class Temperature {
+  final double celsius;
+
+  new(this.celsius);                              // = Temperature(this.celsius)
+  new freezing() : celsius = 0;                   // = Temperature.freezing()
+  const new zero() : celsius = 0;                 // = const Temperature.zero()
+  factory fromFahrenheit(double f) =>             // = factory Temperature.fromFahrenheit
+      Temperature((f - 32) * 5 / 9);
+}
+```
+
+Primary constructors also work on `enum` and `extension type` declarations (extension types have always used this header syntax):
+
+```dart
+enum Status(final String label) {
+  active('Active'),
+  inactive('Inactive');
+}
+
+extension type const UserId(int value);
+```
+
+:::caution Breaking change in Dart 3.13
+Because `final` and `var` now mean "declare a field" in a primary constructor, they're **no longer allowed on ordinary parameters**. Code like `void save(final String path)` or `Point(final int x)` must drop the keyword when it moves to language version 3.13. Use the `parameter_assignments` lint if you want to forbid reassigning parameters. The new `use_primary_constructors` lint (experimental) can suggest conversions.
+:::
 
 ---
 
@@ -453,3 +610,6 @@ class Report {
 | Const | `const Foo(this.x)` | Canonicalized constant | Compile-time constants |
 | Super param | `Foo(super.x)` | New instance | Forwarding to parent |
 | Tearoff | `Foo.new` / `Foo.named` | Function | Passing constructor as value |
+| Private named (3.12+) | `Foo({required this._x})` | New instance | Private fields, public argument names |
+| Primary (3.13+) | `class Foo(final int x);` | New instance | Small classes without boilerplate |
+| `new` / `factory` (3.13+) | `new named(...)`, `factory parse(...)` | — | Constructors without repeating the class name |

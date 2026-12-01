@@ -6,6 +6,10 @@ description: Nullable types, null-aware operators, type promotion, late variable
 
 Dart's null safety is **sound** — the compiler *proves* that a non-nullable variable can never be null at runtime. It eliminates entire classes of null-pointer crashes before your code runs.
 
+:::info Always on since Dart 3
+Null safety arrived in Dart 2.12 as an opt-in. Since **Dart 3.0** it's mandatory: there's no unsound mode, and packages without null safety can't be used. Since **Dart 3.9**, flow analysis also *assumes* sound null safety. That makes type promotion and reachability more precise, so you may see a few new `dead_code` warnings for null checks that can never fail.
+:::
+
 ---
 
 ## The Core Idea
@@ -13,14 +17,14 @@ Dart's null safety is **sound** — the compiler *proves* that a non-nullable va
 ```dart
 // Before null safety — any variable could silently be null
 String name = getNameFromDB(); // might return null!
-print(name.length);           // 💥 NullPointerException at runtime
+print(name.length);           // 💥 NoSuchMethodError: The getter 'length' was called on null
 
 // With null safety — nullability is part of the type
 String  required = 'Alice';   // CANNOT be null — guaranteed by compiler
 String? nullable = null;      // CAN be null — you must handle it
 
-required = null;    // ❌ compile error
-nullable = 'Bob';  // ✅ nullable can also hold a String
+// required = null; // ❌ compile error
+nullable = 'Bob';    // ✅ nullable can also hold a String
 ```
 
 ---
@@ -51,18 +55,24 @@ List<String?>? both            = null;  // both can be null
 ### `?.` — Null-Safe Access
 
 ```dart
-String? name = null;
+String? findName(int id) => id == 1 ? 'hello' : null;
 
-// Without ?. — crash!
-// print(name.length); // ❌ Null check operator used on null
+String? name = findName(0);   // null
+
+// Without ?. — doesn't even compile:
+// print(name.length); // ❌ compile error: 'length' can't be unconditionally
+//                     //    accessed because the receiver can be 'null'
 
 // With ?. — returns null if receiver is null
 print(name?.length);          // null   (no crash)
 print(name?.toUpperCase());   // null
 
-String? text = 'hello';
+String? text = findName(1);
 print(text?.length);          // 5
 print(text?.toUpperCase());   // HELLO
+
+// ?. short-circuits the whole rest of the chain:
+print(name?.trim().length);   // null — .length isn't reached, so no second ?. needed
 
 // Chaining — stops at the first null
 class User { Address? address; }
@@ -76,16 +86,14 @@ print(user?.address?.city?.length); // null
 ### `??` — If-Null (Fallback)
 
 ```dart
-String? name = null;
-print(name ?? 'Guest');        // Guest
-print(name ?? '');             // ''
+String? lookup(String key) => const {'user': 'Alice', 'backup': 'found!'}[key];
 
-String? other = 'Alice';
-print(other ?? 'Guest');       // Alice — non-null, ?? skipped
+print(lookup('none') ?? 'Guest');   // Guest
+print(lookup('none') ?? '');        // ''
+print(lookup('user') ?? 'Guest');   // Alice — non-null, so the right side isn't evaluated
 
 // Chaining ??
-String? a = null, b = null, c = 'found!';
-print(a ?? b ?? c ?? 'default'); // found!
+print(lookup('a') ?? lookup('b') ?? lookup('backup') ?? 'default'); // found!
 
 // Practical: safe default for display
 String displayName(String? first, String? last) =>
@@ -123,22 +131,17 @@ String definite = maybeNull!;   // strips ?  — throws if null at runtime
 String? risky = null;
 print(risky!.length);  // ❌ Null check operator used on null (crashes!)
 
-// When ! is justified:
-// 1. After a null check the compiler can't see across
-TextEditingController? _ctrl;
+// When ! is justified: you KNOW a value is set, but the compiler can't
+// prove it — e.g. a map lookup right after you inserted the key.
+final scores = <String, int>{};
+scores['alice'] = 10;
+final aliceScore = scores['alice']!;   // Map's [] always returns V?
 
-@override
-void initState() {
-  super.initState();
-  _ctrl = TextEditingController();
-}
-
-// Here we KNOW _ctrl was set in initState
-void submit() => print(_ctrl!.text);
-
-// 2. With firstWhere (returns non-null or throws)
-var user = users.firstWhere((u) => u.id == targetId);
-// Dart infers User — but if none matches, it throws anyway
+// Often there's a better tool than !:
+//  • a field set in initState()     → `late final`
+//  • "find or null"                 → firstWhereOrNull / firstOrNull
+//  • "value or fallback"            → ??
+//  • "if present, use it"           → if (x case final v?) { ... }
 ```
 
 ---
@@ -210,20 +213,29 @@ void process(Object? x) {
   print(x.length);
 }
 
-// Promotion is NOT flow-sensitive for mutable class fields
+// Public or non-final fields are NOT promoted: a subclass could override
+// the field with a getter, or a method call between the check and the use
+// could set it back to null. Copy it to a local variable instead.
 class Container {
   String? value;
 
   void demo() {
-    if (value != null) {
-      // value might be set to null by another thread between the check and this line
-      // Dart refuses to promote it — use a local variable instead
-      final v = value;       // capture to local
-      if (v != null) {
-        print(v.length);    // ✅ local variable IS promoted
-      }
+    final v = value;       // capture to local
+    if (v != null) {
+      print(v.length);     // ✅ local variable IS promoted
+    }
+    if (value case final v2?) {
+      print(v2.length);    // ✅ same idea with an if-case pattern
     }
   }
+}
+
+// Dart 3.2+: PRIVATE FINAL fields ARE promoted (within their library)
+class Profile {
+  final String? _bio;
+  Profile(this._bio);
+
+  int get bioLength => _bio != null ? _bio.length : 0; // ✅ no ! needed
 }
 
 // ✅ Best pattern for fields: capture first
@@ -338,7 +350,7 @@ class Optional<T extends Object> {
   T    orElse(T fallback) => _value ?? fallback;
 
   Optional<R> map<R extends Object>(R Function(T) fn) =>
-      _value == null ? Optional.empty() : Optional.of(fn(_value!));
+      _value == null ? Optional.empty() : Optional.of(fn(_value)); // _value is private + final → promoted
 }
 
 // In APIs — T vs T? has different semantics
@@ -358,6 +370,30 @@ class Cache<T> {
 
 ---
 
+## Null-Aware Collection Elements (Dart 3.8+)
+
+Building a list, set, or map from optional values used to need `if (x != null) x`. Now a `?` before an element drops it when it's null:
+
+```dart
+String? middleName;           // null
+String? suffix = 'Jr.';
+
+var parts = ['John', ?middleName, 'Smith', ?suffix];
+print(parts.join(' '));       // John Smith Jr.
+
+// Maps: ? on the key and/or the value
+int? limit;
+var params = {
+  'q': 'dart',
+  'limit': ?limit,            // entry left out entirely when limit is null
+};
+print(params);                // {q: dart}
+```
+
+The element's static type is non-nullable, so `parts` above is a `List<String>`, not a `List<String?>`.
+
+---
+
 ## Common Mistakes & How to Fix Them
 
 ```dart
@@ -368,14 +404,14 @@ print(name!.length);     // works but fragile
 print(name?.length ?? 0); // or:
 if (name != null) print(name.length);
 
-// ❌ Mistake 2: Null check on a field that won't promote
+// ❌ Mistake 2: Null check on a public/mutable field (it won't promote)
 class Foo {
   String? name;
   void show() {
     if (name != null) print(name!.length); // must use !
   }
 }
-// ✅ Fix: local variable
+// ✅ Fix: local variable (or make the field private and final — Dart 3.2+)
 class Foo2 {
   String? name;
   void show() {
@@ -402,6 +438,8 @@ Map<String, dynamic> json = {};
 String name2 = json['name'] as String;       // ❌ throws if 'name' missing
 // ✅ Fix:
 String name3 = json['name'] as String? ?? 'Unknown'; // safe
+// ✅ Or match the shape with a pattern (Dart 3):
+if (json case {'name': String name4}) print(name4);
 ```
 
 ---
@@ -422,3 +460,6 @@ String name3 = json['name'] as String? ?? 'Unknown'; // safe
 | `if (x is T)` | Promotes `x` to type `T` within block |
 | `x?.y ?? z` | Safe access with fallback |
 | `whereType<T>()` | Filter non-null items of type `T` |
+| `[?x]`, `{'k': ?v}` | Null-aware element — omitted when null (Dart 3.8+) |
+| `if (x case final v?)` | Bind a non-null local in one step |
+| `case var v?:` | Null-check pattern in a switch |
